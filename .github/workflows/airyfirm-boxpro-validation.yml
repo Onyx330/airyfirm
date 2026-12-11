@@ -1,7 +1,13 @@
-name: AIRYFIRM BoxPro validation (manual)
+name: AIRYFIRM BoxPro validation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - airyfirm/dual-dvr
+
+permissions:
+  contents: read
 
 jobs:
   compare-boxpro:
@@ -11,26 +17,38 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Install upstream build dependencies
+      - name: Initialize reproducibility logs
+        shell: bash
         run: |
+          mkdir -p "$RUNNER_TEMP/airyfirm-logs"
+          git rev-parse HEAD > "$RUNNER_TEMP/airyfirm-logs/input-commit.txt"
+          git remote -v > "$RUNNER_TEMP/airyfirm-logs/remotes.txt"
+          uname -a > "$RUNNER_TEMP/airyfirm-logs/runner.txt"
+      - name: Install upstream build dependencies
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/airyfirm-logs/dependencies.log") 2>&1
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y cmake build-essential ninja-build libsdl2-dev \
             wget ca-certificates bzip2 pkg-config rsync \
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev ffmpeg \
             xvfb xdotool imagemagick
+          dpkg-query -W > "$RUNNER_TEMP/airyfirm-logs/host-packages.txt"
       - name: Verify exact upstream ARM toolchain
         shell: bash
         run: |
+          exec > >(tee "$RUNNER_TEMP/airyfirm-logs/toolchain.log") 2>&1
           set -euo pipefail
           archive=armv7-eabihf--musl--stable-2018.02-2.tar.bz2
           curl -fL --retry 3 \
             "https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/$archive" \
             -o "$archive"
           echo "fcf96bf164c103285cb2cbe4fa25f708e8adb2cf39b576717c4d42955a744060  $archive" | sha256sum -c -
+          sha256sum "$archive" > "$RUNNER_TEMP/airyfirm-logs/toolchain-sha256.txt"
           mkdir -p toolchain
           tar xjf "$archive" --strip-components=1 -C toolchain
           test -f toolchain/share/buildroot/toolchainfile.cmake
-          mkdir -p "$RUNNER_TEMP/airyfirm-logs"
           cmake --version > "$RUNNER_TEMP/airyfirm-logs/versions.txt"
           make --version | head -1 >> "$RUNNER_TEMP/airyfirm-logs/versions.txt"
           find toolchain/bin -maxdepth 1 -name '*gcc' -print -exec {} --version \; \
@@ -38,8 +56,9 @@ jobs:
       - name: Build clean upstream then AIRYFIRM
         shell: bash
         run: |
-          set -u
           logs="$RUNNER_TEMP/airyfirm-logs"
+          exec > >(tee "$logs/compare-driver.log") 2>&1
+          set -u
           airy_commit="$GITHUB_SHA"
           git fetch --no-tags https://github.com/LVTY-AI/hdzero-goggle.git \
             refs/tags/ripples-v1.2.2:refs/tags/ripples-v1.2.2
@@ -52,8 +71,15 @@ jobs:
               git checkout --detach "$airy_commit"
             fi
             git rev-parse HEAD > "$logs/$revision-commit.txt"
+            find lib/softwinner -type f -print0 | sort -z | \
+              xargs -0 -r sha256sum > "$logs/$revision-sdk-sha256.txt"
             bash setup.sh > "$logs/$revision-setup.log" 2>&1
             setup_status=$?
+            if [ "$revision" = airyfirm ] && [ "$setup_status" -eq 0 ] &&
+               ! grep -q '^AIRYFIRM_ENABLE_NO_OSD:BOOL=OFF$' build_boxpro/CMakeCache.txt; then
+              echo 'No OSD gate is not OFF; refusing experimental firmware build' >> "$logs/$revision-setup.log"
+              setup_status=126
+            fi
             echo "setup_exit=$setup_status" >> "$logs/$revision-setup.log"
             if [ "$setup_status" -eq 0 ] && [ -f build_boxpro/Makefile ]; then
               cmake --build build_boxpro --clean-first --parallel 2 \
@@ -64,6 +90,12 @@ jobs:
               echo 'configure failed or Makefile missing' > "$logs/$revision-boxpro.log"
             fi
             echo "build_exit=$build_status" >> "$logs/$revision-boxpro.log"
+            grep -E 'warning:|undefined reference|error:' "$logs/$revision-boxpro.log" \
+              > "$logs/$revision-diagnostics.txt" || true
+            if [ "$build_status" -eq 0 ] &&
+               ! find build_boxpro/out -maxdepth 1 -name 'HDZERO_BOXPRO-*.bin' -type f | grep -q .; then
+              echo 'firmware_output_missing=1' >> "$logs/$revision-boxpro.log"
+            fi
             if [ -d build_boxpro/out ]; then
               find build_boxpro/out -type f -print0 | sort -z | \
                 xargs -0 -r sha256sum > "$logs/$revision-sha256.txt"
@@ -71,6 +103,8 @@ jobs:
               cp -a build_boxpro/out/. "$logs/$revision-output/"
             fi
           done
+          diff -u "$logs/baseline-sha256.txt" "$logs/airyfirm-sha256.txt" \
+            > "$logs/output-hash-diff.txt" 2>&1 || true
       - name: Build and smoke-test BoxPro emulator
         shell: bash
         run: |
@@ -119,4 +153,4 @@ jobs:
           test -f "$logs/baseline-boxpro.log"
           test -f "$logs/airyfirm-boxpro.log"
           test -f "$logs/emulator-build.log"
-          ! grep -RhE '^(setup_exit|build_exit|smoke_exit|test_exit)=[1-9][0-9]*$' "$logs" --include='*.log'
+          ! grep -RhE '^(setup_exit|build_exit|smoke_exit|test_exit)=[1-9][0-9]*$|^firmware_output_missing=1$' "$logs" --include='*.log'

@@ -1,0 +1,2 @@
+command: bash -n setup.sh .devcontainer/emu.sh
+bash_syntax_exit=0

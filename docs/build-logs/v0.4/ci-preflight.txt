@@ -1,0 +1,8 @@
+Read-only upstream remote: https://github.com/LVTY-AI/hdzero-goggle.git
+Default branch: refs/heads/main, 7e29f7ad8f574686b9107bf5e941640751d0b326
+Remote airyfirm/dual-dvr: absent
+GitHub API active workflows: build_and_release_boxpro.yml, build_and_release_goggle.yml, build_and_release_goggle2.yml, build_emulator.yml
+Upstream main AIRYFIRM workflow raw HTTP status: 404
+GitHub CLI: not installed
+Write permission: not established
+Push/dispatch: not performed

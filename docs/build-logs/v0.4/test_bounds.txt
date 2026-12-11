@@ -1,0 +1,16 @@
+command: python F:\AIRYFIRM\ripples\test\safety\test_bounds.py
+CC=F:\AIRYFIRM\tooling\tcc\tcc\tcc.exe
+C:/Users/onyx/AppData/Local/Temp/memory-bounds-l1tb6lqp/elrs.c:10: error: include file 'unistd.h' not found
+Traceback (most recent call last):
+  File "F:\AIRYFIRM\ripples\test\safety\test_bounds.py", line 209, in <module>
+    subprocess.run([os.environ.get("CC", "cc"), "-std=gnu11", "-g",
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    str(path / f"{name}.c"), "-o", str(path / name)], check=True)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\onyx\AppData\Local\Programs\Python\Python313\Lib\subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['F:\\AIRYFIRM\\tooling\\tcc\\tcc\\tcc.exe', '-std=gnu11', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer', 'C:\\Users\\onyx\\AppData\\Local\\Temp\\memory-bounds-l1tb6lqp\\elrs.c', '-o', 'C:\\Users\\onyx\\AppData\\Local\\Temp\\memory-bounds-l1tb6lqp\\elrs']' returned non-zero exit status 1.
+exit=1

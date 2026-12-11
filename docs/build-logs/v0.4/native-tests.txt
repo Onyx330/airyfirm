@@ -1,0 +1,15 @@
+source=662221199498c4e3cbbbfbab53cb038a706b127e
+compiler=
+tcc version 0.9.27 (x86_64 Windows)
+command: tcc -Wall src/record/airyfirm_paths.c test/airyfirm_paths/test_paths.c -o C:\Users\onyx\AppData\Local\Temp\airyfirm-v04-paths.exe
+compile_exit=0
+run_exit=0
+command: tcc -Wall -DAIRYFIRM_TEST_DIRENT_STUB -Itest/airyfirm_paths/compat src/record/rolling.c test/airyfirm_paths/test_rolling.c -o C:\Users\onyx\AppData\Local\Temp\airyfirm-v04-rolling.exe
+compile_exit=0
+run_exit=0
+command: tcc -Wall src/driver/airyfirm_fpga_osd.c test/airyfirm_osd/test_fpga.c -o C:\Users\onyx\AppData\Local\Temp\airyfirm-v04-fpga.exe
+compile_exit=0
+run_exit=0
+command: tcc -Wall src/core/airyfirm_clean_lifecycle.c test/airyfirm_osd/test_lifecycle.c -o C:\Users\onyx\AppData\Local\Temp\airyfirm-v04-lifecycle.exe
+compile_exit=0
+run_exit=0

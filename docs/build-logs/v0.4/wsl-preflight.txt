@@ -1,0 +1,9 @@
+Host: Windows 10 Enterprise LTSC 2021
+wsl.exe: present
+Registered WSL distro: absent (HKCU Lxss registry key not present)
+DISM Microsoft-Windows-Subsystem-Linux feature query: error 740, elevation required
+DISM VirtualMachinePlatform feature query: error 740, elevation required
+systeminfo virtualization detail: access denied
+Docker/Podman/CMake/make/pinned ARM toolchain: absent
+WSL feature state and virtualization capability: unverified
+Host installation/reboot: not performed
