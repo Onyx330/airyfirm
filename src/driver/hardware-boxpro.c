@@ -19,6 +19,7 @@
 #include "defines.h"
 #include "dm5680.h"
 #include "dm6302.h"
+#include "airyfirm_fpga_osd.h"
 #include "driver/screen.h"
 #include "dvr.h"
 #include "hardware.h"
@@ -1063,8 +1064,14 @@ int HDMI_in_detect() {
     return ret;
 }
 
+static int boxpro_osd_i2c_write(uint8_t slave, uint8_t reg, uint8_t value,
+                                void *context) {
+    (void)context;
+    return I2C_Write(slave, reg, value);
+}
+
 void Display_Osd(bool enable) {
-    I2C_Write(ADDR_FPGA, 0x84, enable ? 0x11 : 0x01);
+    (void)airyfirm_fpga_osd_write(enable, boxpro_osd_i2c_write, NULL);
 }
 
 uint8_t Display_Osd_Readback(void) {

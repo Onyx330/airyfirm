@@ -1,0 +1,2 @@
+command: bash setup.sh, then cmake --build build_boxpro --clean-first --parallel 2
+NOT RUN: same missing prerequisites as baseline. No AIRYFIRM output.

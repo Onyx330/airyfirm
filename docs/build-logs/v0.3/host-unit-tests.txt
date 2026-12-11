@@ -1,0 +1,12 @@
+host=Windows NT 10.0.19044
+compiler=TinyCC portable (host tests only)
+compile paths exit=0
+run paths exit=0
+compile rolling exit=1
+src/record/rolling.c:13: error: include file 'strings.h' not found
+compile fpga exit=0
+run fpga exit=0
+compile lifecycle exit=0
+run lifecycle exit=0
+rolling compatibility build exit=0
+rolling compatibility run exit=0

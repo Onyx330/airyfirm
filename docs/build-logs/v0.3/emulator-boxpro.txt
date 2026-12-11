@@ -1,0 +1,3 @@
+command: HDZ_TARGET=boxpro .devcontainer/emu.sh build
+command: HDZ_TARGET=boxpro .devcontainer/emu.sh shot boxpro-smoke 5
+NOT RUN: cmake, make, Linux SDL/Xvfb environment absent. No emulator output.

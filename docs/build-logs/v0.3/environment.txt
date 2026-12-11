@@ -1,0 +1,12 @@
+host=Microsoft Windows NT 10.0.19044
+branch=airyfirm/dual-dvr
+commit=15e2389d0d5a28f36cbf78328afa3f155a9ebf07
+cmake=NOT FOUND
+make=NOT FOUND
+gcc=NOT FOUND
+docker=NOT FOUND
+podman=NOT FOUND
+wsl=C:\Windows\system32\wsl.exe
+WSL distribution registry=False
+exact ARM toolchain=False
+TinyCC=tcc version 0.9.27 (x86_64 Windows)

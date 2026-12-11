@@ -5,8 +5,7 @@
 #
 #   emu.sh build                         configure + compile the emulator (build_emu_linux)
 #
-# HDZ_TARGET=goggle (default) or goggle2 picks which goggle is emulated; goggle2
-# builds into build_emu_linux_g2 and renders the G2's per-target UI metrics.
+# HDZ_TARGET=goggle (default), goggle2, or boxpro picks the emulated target.
 #   emu.sh shot [name] [warmup] [keys]   headless run -> screenshot emu-out/<name>.png
 #   emu.sh all  [name] [warmup] [keys]   build, then shot
 #
@@ -26,7 +25,8 @@ HDZ_TARGET="${HDZ_TARGET:-goggle}"
 case "$HDZ_TARGET" in
     goggle)  TARGET_FLAGS="-DHDZ_GOGGLE=ON -DHDZ_BOXPRO=OFF -DHDZ_GOGGLE2=OFF"; BUILD_SUFFIX="" ;;
     goggle2) TARGET_FLAGS="-DHDZ_GOGGLE=OFF -DHDZ_BOXPRO=OFF -DHDZ_GOGGLE2=ON"; BUILD_SUFFIX="_g2" ;;
-    *) echo "unknown HDZ_TARGET '$HDZ_TARGET' (expected: goggle, goggle2)"; exit 2 ;;
+    boxpro) TARGET_FLAGS="-DHDZ_GOGGLE=OFF -DHDZ_BOXPRO=ON -DHDZ_GOGGLE2=OFF"; BUILD_SUFFIX="_boxpro" ;;
+    *) echo "unknown HDZ_TARGET '$HDZ_TARGET' (expected: goggle, goggle2, boxpro)"; exit 2 ;;
 esac
 BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/build_emu_linux$BUILD_SUFFIX}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/emu-out}"

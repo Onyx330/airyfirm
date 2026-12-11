@@ -15,6 +15,7 @@
 #include "../conf/targets.h"
 
 #include "core/msp_displayport.h"
+#include "core/airyfirm_clean_lifecycle.h"
 #include "core/settings.h"
 #include "driver/hardware.h"
 #include "driver/rtc.h"
@@ -30,7 +31,12 @@ static time_t dvr_recording_start = 0;
 static pthread_mutex_t dvr_mutex;
 static bool live_audio_line_out_enabled = false;
 static bool live_audio_muted_for_dvr = false;
-static bool dvr_active_clean = false;
+static airyfirm_clean_session_t dvr_clean_session;
+
+static void dvr_apply_osd(bool enabled, void *context) {
+    (void)context;
+    Display_Osd(enabled);
+}
 
 // Race label for the next recording, pushed by a race timer over the ELRS
 // backpack (MSP_SET_DVR_NAME). It expires so a recording made well after the
@@ -93,10 +99,8 @@ void dvr_update_status() {
             system_script(REC_STOP);
             record_pending = false;
             sleep(2);                         // wait for record process
-            if (dvr_active_clean) {
-                Display_Osd(g_setting.record.osd);
-                dvr_active_clean = false;
-            }
+            airyfirm_clean_session_stop(&dvr_clean_session, g_setting.record.osd,
+                                        dvr_apply_osd, NULL);
         }
     }
     pthread_mutex_unlock(&dvr_mutex);
@@ -642,11 +646,12 @@ void dvr_cmd(osd_dvr_cmd_t cmd) {
 #if defined(HDZGOGGLE) || defined(HDZGOGGLE2)
             reassert_osd = (g_source_info.source != SOURCE_HDMI_IN);
 #endif
-            if (reassert_osd &&
-                (g_setting.record.airyfirm_mode != AIRYFIRM_RECORD_NO_OSD || g_sdcard_ready)) {
-                Display_Osd(g_setting.record.airyfirm_mode == AIRYFIRM_RECORD_NO_OSD
-                                ? false : g_setting.record.osd);
-                dvr_active_clean = g_setting.record.airyfirm_mode == AIRYFIRM_RECORD_NO_OSD;
+            if (reassert_osd) {
+                if (g_setting.record.airyfirm_mode == AIRYFIRM_RECORD_NO_OSD)
+                    airyfirm_clean_session_start(&dvr_clean_session, g_sdcard_ready,
+                                                 dvr_apply_osd, NULL);
+                else
+                    Display_Osd(g_setting.record.osd);
                 uint8_t osd_reg = Display_Osd_Readback();
                 LOGI("dvr record OSD: requested=%d readback=0x%02x",
                      g_setting.record.airyfirm_mode == AIRYFIRM_RECORD_NO_OSD
@@ -669,10 +674,8 @@ void dvr_cmd(osd_dvr_cmd_t cmd) {
             dvr_dbg_log("stop_request cmd=%d", cmd);
             system_script(REC_STOP);
             sleep(2); // wait for record process
-            if (dvr_active_clean) {
-                Display_Osd(g_setting.record.osd);
-                dvr_active_clean = false;
-            }
+            airyfirm_clean_session_stop(&dvr_clean_session, g_setting.record.osd,
+                                        dvr_apply_osd, NULL);
         }
     }
 

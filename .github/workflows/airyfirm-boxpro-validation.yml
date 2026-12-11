@@ -1,0 +1,122 @@
+name: AIRYFIRM BoxPro validation (manual)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  compare-boxpro:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install upstream build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential ninja-build libsdl2-dev \
+            wget ca-certificates bzip2 pkg-config rsync \
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev ffmpeg \
+            xvfb xdotool imagemagick
+      - name: Verify exact upstream ARM toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=armv7-eabihf--musl--stable-2018.02-2.tar.bz2
+          curl -fL --retry 3 \
+            "https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/$archive" \
+            -o "$archive"
+          echo "fcf96bf164c103285cb2cbe4fa25f708e8adb2cf39b576717c4d42955a744060  $archive" | sha256sum -c -
+          mkdir -p toolchain
+          tar xjf "$archive" --strip-components=1 -C toolchain
+          test -f toolchain/share/buildroot/toolchainfile.cmake
+          mkdir -p "$RUNNER_TEMP/airyfirm-logs"
+          cmake --version > "$RUNNER_TEMP/airyfirm-logs/versions.txt"
+          make --version | head -1 >> "$RUNNER_TEMP/airyfirm-logs/versions.txt"
+          find toolchain/bin -maxdepth 1 -name '*gcc' -print -exec {} --version \; \
+            >> "$RUNNER_TEMP/airyfirm-logs/versions.txt"
+      - name: Build clean upstream then AIRYFIRM
+        shell: bash
+        run: |
+          set -u
+          logs="$RUNNER_TEMP/airyfirm-logs"
+          airy_commit="$GITHUB_SHA"
+          git fetch --no-tags https://github.com/LVTY-AI/hdzero-goggle.git \
+            refs/tags/ripples-v1.2.2:refs/tags/ripples-v1.2.2
+          test "$(git rev-parse 'ripples-v1.2.2^{}')" = \
+            3f0461f4f204e392667feff9561f7b26d7b665da || exit 2
+          for revision in baseline airyfirm; do
+            if [ "$revision" = baseline ]; then
+              git checkout --detach 3f0461f4f204e392667feff9561f7b26d7b665da
+            else
+              git checkout --detach "$airy_commit"
+            fi
+            git rev-parse HEAD > "$logs/$revision-commit.txt"
+            bash setup.sh > "$logs/$revision-setup.log" 2>&1
+            setup_status=$?
+            echo "setup_exit=$setup_status" >> "$logs/$revision-setup.log"
+            if [ "$setup_status" -eq 0 ] && [ -f build_boxpro/Makefile ]; then
+              cmake --build build_boxpro --clean-first --parallel 2 \
+                > "$logs/$revision-boxpro.log" 2>&1
+              build_status=$?
+            else
+              build_status=125
+              echo 'configure failed or Makefile missing' > "$logs/$revision-boxpro.log"
+            fi
+            echo "build_exit=$build_status" >> "$logs/$revision-boxpro.log"
+            if [ -d build_boxpro/out ]; then
+              find build_boxpro/out -type f -print0 | sort -z | \
+                xargs -0 -r sha256sum > "$logs/$revision-sha256.txt"
+              mkdir -p "$logs/$revision-output"
+              cp -a build_boxpro/out/. "$logs/$revision-output/"
+            fi
+          done
+      - name: Build and smoke-test BoxPro emulator
+        shell: bash
+        run: |
+          set +e
+          logs="$RUNNER_TEMP/airyfirm-logs"
+          HDZ_TARGET=boxpro .devcontainer/emu.sh build > "$logs/emulator-build.log" 2>&1
+          status=$?
+          echo "build_exit=$status" >> "$logs/emulator-build.log"
+          if [ "$status" -eq 0 ]; then
+            HDZ_TARGET=boxpro .devcontainer/emu.sh shot boxpro-smoke 5 \
+              > "$logs/emulator-smoke.log" 2>&1
+            echo "smoke_exit=$?" >> "$logs/emulator-smoke.log"
+            cp -a tmp/logs/. "$logs/" 2>/dev/null || true
+            cp -a emu-out/. "$logs/" 2>/dev/null || true
+          else
+            echo 'smoke_blocked=emulator_build_failed' > "$logs/emulator-smoke.log"
+          fi
+      - name: Run host unit and safety tests
+        shell: bash
+        run: |
+          set +e
+          logs="$RUNNER_TEMP/airyfirm-logs"
+          for directory in test/*; do
+            [ -f "$directory/Makefile" ] || continue
+            name="${directory#test/}"
+            make -C "$directory" run > "$logs/test-$name.log" 2>&1
+            echo "test_exit=$?" >> "$logs/test-$name.log"
+          done
+          for script in test/safety/test_*.py; do
+            name="${script##*/}"
+            python3 "$script" > "$logs/$name.log" 2>&1
+            echo "test_exit=$?" >> "$logs/$name.log"
+          done
+      - name: Upload experimental outputs and complete logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXPERIMENTAL-NOT-DEVICE-VALIDATED-boxpro
+          path: ${{ runner.temp }}/airyfirm-logs
+          if-no-files-found: warn
+      - name: Fail if any required build or test failed
+        if: always()
+        shell: bash
+        run: |
+          logs="$RUNNER_TEMP/airyfirm-logs"
+          test -f "$logs/baseline-boxpro.log"
+          test -f "$logs/airyfirm-boxpro.log"
+          test -f "$logs/emulator-build.log"
+          ! grep -RhE '^(setup_exit|build_exit|smoke_exit|test_exit)=[1-9][0-9]*$' "$logs" --include='*.log'

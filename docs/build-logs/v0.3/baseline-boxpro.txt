@@ -1,0 +1,1 @@
+baseline tag ripples-v1.2.2 peeled commit 3f0461f4f204e392667feff9561f7b26d7b665da command: bash setup.sh (on clean upstream checkout), then cmake --build build_boxpro --clean-first --parallel 2 NOT RUN: no Linux-native host/WSL distribution/Docker; cmake, make and pinned Bootlin ARM toolchain absent. No baseline output.
