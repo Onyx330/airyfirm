@@ -1,9 +1,6 @@
 baseline: ripples-v1.2.2
-commit: 
-3f0461f4f204e392667feff9561f7b26d7b665da
+commit: 3f0461f4f204e392667feff9561f7b26d7b665da
 command: cmake -S <clean upstream tag checkout> -B build_boxpro -DHDZ_BOXPRO=ON -DCMAKE_TOOLCHAIN_FILE=toolchain/share/buildroot/toolchainfile.cmake
-prerequisite CMake: 
-MISSING
-prerequisite ARM toolchain: 
-MISSING
+prerequisite CMake: MISSING
+prerequisite ARM toolchain: MISSING
 result: BLOCKED before configuration; no baseline source was modified or built
