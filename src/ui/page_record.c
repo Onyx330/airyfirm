@@ -22,6 +22,7 @@ static btn_group_t btn_group_format;
 static btn_group_t btn_group_bitrate_scale;
 static btn_group_t btn_group_rate_control;
 static btn_group_t btn_group_record_osd;
+static btn_group_t btn_group_airyfirm_mode;
 static btn_group_t btn_group_file_naming;
 static btn_group_t btn_group_rolling;
 static slider_group_t slider_group_stop_delay;
@@ -37,6 +38,7 @@ enum {
     ROW_VBR_QUALITY,
     ROW_VBR_MAX_QP,
     ROW_RECORD_OSD,
+    ROW_AIRYFIRM_MODE,
     ROW_NAMING_SCHEME,
     ROW_ROLLING,
     ROW_STOP_DELAY,
@@ -122,7 +124,7 @@ static void update_visibility() {
 }
 
 static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
-    char buf[256];
+    char buf[512];
     lv_obj_t *page = lv_menu_page_create(parent, NULL);
     lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(page, UI_PAGE_VIEW_SIZE);
@@ -160,6 +162,7 @@ static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_slider_item(&slider_group_vbr_quality, cont, _lang("VBR Quality"), VBR_QUALITY_MAX, g_setting.record.vbr_quality, ROW_VBR_QUALITY);
     create_slider_item(&slider_group_vbr_max_qp, cont, _lang("VBR Max QP"), VBR_MAX_QP_MAX, g_setting.record.vbr_max_qp, ROW_VBR_MAX_QP);
     create_btn_group_item(&btn_group_record_osd, cont, 2, _lang("Record OSD"), _lang("Yes"), _lang("No"), "", "", ROW_RECORD_OSD);
+    create_btn_group_item(&btn_group_airyfirm_mode, cont, 3, "AIRYFIRM / Recording Mode", "With OSD", "No OSD", "Dual DVR", "", ROW_AIRYFIRM_MODE);
     create_btn_group_item(&btn_group_file_naming, cont, 3, _lang("Naming Scheme"), _lang("Digits"), _lang("Date"), "ELRS", "", ROW_NAMING_SCHEME);
     create_btn_group_item(&btn_group_rolling, cont, 2, _lang("Rolling Recording"), _lang("Off"), _lang("On"), "", "", ROW_ROLLING);
     // Leave extra space between the long row label and its first selection arrow.
@@ -171,7 +174,7 @@ static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_label_item(cont, buf, 1, ROW_BACK, 1);
 
     lv_obj_t *note = lv_label_create(cont);
-    snprintf(buf, sizeof(buf), "%s.\n%s.",
+    snprintf(buf, sizeof(buf), "%s.\n%s.\nAIRYFIRM: No OSD and Dual DVR unavailable; independent BoxPro video paths unverified.",
              _lang("CBR keeps file size steady but quality varies with scene complexity; VBR treats bitrate as a ceiling for steadier quality and smaller files, with higher write peaks"),
              _lang("VBR Quality uses the encoder scale 0-13; Max QP is the quality floor (lower is better but creates larger files), and 40 is the suggested value"));
     lv_label_set_text(note, buf);
@@ -191,6 +194,7 @@ static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
     update_vbr_quality_label();
     update_vbr_max_qp_label();
     btn_group_set_sel(&btn_group_record_osd, g_setting.record.osd ? 0 : 1);
+    btn_group_set_sel(&btn_group_airyfirm_mode, g_setting.record.airyfirm_mode);
     btn_group_set_sel(&btn_group_file_naming, g_setting.record.naming);
     btn_group_set_sel(&btn_group_rolling, g_setting.record.rolling ? 1 : 0);
     update_stop_delay_label();
@@ -342,6 +346,14 @@ static void page_record_on_click(uint8_t key, int sel) {
         btn_group_toggle_sel(&btn_group_record_osd);
         g_setting.record.osd = !btn_group_get_sel(&btn_group_record_osd);
         settings_put_bool("record", "osd", g_setting.record.osd);
+    } else if (sel == ROW_AIRYFIRM_MODE) {
+        btn_group_toggle_sel(&btn_group_airyfirm_mode);
+        /* Both independent modes need proof of a clean VI path that leaves
+         * the FPGA's live OSD intact. Never persist an unavailable mode. */
+        if (btn_group_get_sel(&btn_group_airyfirm_mode) != AIRYFIRM_RECORD_WITH_OSD) {
+            LOGI("AIRYFIRM clean/dual recording unavailable: BoxPro video paths unverified");
+            btn_group_set_sel(&btn_group_airyfirm_mode, AIRYFIRM_RECORD_WITH_OSD);
+        }
     } else if (sel == ROW_NAMING_SCHEME) {
         btn_group_toggle_sel(&btn_group_file_naming);
         g_setting.record.naming = btn_group_get_sel(&btn_group_file_naming);

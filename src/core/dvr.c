@@ -614,6 +614,12 @@ void dvr_cmd(osd_dvr_cmd_t cmd) {
     pthread_mutex_lock(&dvr_mutex);
 
     if (start_rec) {
+        if (g_setting.record.airyfirm_mode != AIRYFIRM_RECORD_WITH_OSD) {
+            LOGI("AIRYFIRM recording mode unavailable; refusing record start");
+            record_pending = false;
+            pthread_mutex_unlock(&dvr_mutex);
+            return;
+        }
         if (!dvr_is_recording && dvr_space_allows_start()) {
             dvr_update_record_conf();
             // Re-assert the record-OSD bit at the exact point recording starts.

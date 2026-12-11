@@ -1,0 +1,15 @@
+baseline tag: ripples-v1.2.2
+baseline commit: 3f0461f4f204e392667feff9561f7b26d7b665da
+branch: airyfirm/dual-dvr
+OS: Microsoft Windows NT 10.0.19044.0
+cmake: NOT FOUND
+make: NOT FOUND
+gcc: NOT FOUND
+clang: NOT FOUND
+docker: NOT FOUND
+nix: NOT FOUND
+wsl: C:\Windows\system32\wsl.exe
+toolchain file: False
+command: cmake -S . -B build_boxpro -DHDZ_BOXPRO=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=toolchain/share/buildroot/toolchainfile.cmake
+ERROR: The term 'cmake' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.

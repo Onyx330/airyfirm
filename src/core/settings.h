@@ -119,11 +119,23 @@ typedef enum {
     SETTING_NAMING_ELRS
 } setting_record_naming_t;
 
+typedef enum {
+    AIRYFIRM_RECORD_WITH_OSD = 0,
+    AIRYFIRM_RECORD_NO_OSD = 1,
+    AIRYFIRM_RECORD_DUAL_DVR = 2,
+} airyfirm_record_mode_t;
+
+/* No independent BoxPro clean/OSD capture path has been validated. */
+#ifndef AIRYFIRM_ENABLE_DUAL_DVR
+#define AIRYFIRM_ENABLE_DUAL_DVR 0
+#endif
+
 typedef struct {
     bool mode_manual;
     bool format_ts;
     setting_record_bitrate_scale_t bitrate_scale;
     bool osd;
+    airyfirm_record_mode_t airyfirm_mode;
     bool audio;
     setting_record_audio_source_t audio_source;
     int dvr_audio_volume;

@@ -1,0 +1,7 @@
+command: git diff --check
+exit: 0
+command: C:\Program Files\Git\bin\bash.exe -n setup.sh
+exit: 0
+command: C:\Program Files\Git\bin\bash.exe -lc "cc ..."
+/usr/bin/bash: line 1: cc: command not found
+exit: 127
