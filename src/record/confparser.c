@@ -56,6 +56,7 @@ void rec_dbg_log(const char* fmt, ...)
 #define KEY_FULL        "full"
 #define KEY_AUDIO       "audio"
 #define KEY_ROLLING     "rolling"
+#define KEY_AIRYFIRM_MODE "airyfirm_mode"
 #define KEY_NAMING      "naming"
 #define KEY_LABEL       "label"
 
@@ -493,6 +494,13 @@ void conf_loadRecordParams(char* confFile, RecordParams_t* para)
      * recording, mirroring how KEY_NAMING is handled. */
     lValue = ini_getbool(SEC_RECORD, KEY_ROLLING, FALSE, confFile);
     para->rolling = (lValue>0);
+    /* The recorder remains defensive even if record.conf is edited by hand. */
+    lValue = ini_getl(SEC_RECORD, KEY_AIRYFIRM_MODE, 0, confFile);
+#if AIRYFIRM_ENABLE_NO_OSD && defined(HDZBOXPRO)
+    para->airyfirmClean = (lValue == 1 && strcmp(para->packType, REC_packTS) == 0);
+#else
+    para->airyfirmClean = false;
+#endif
 
     // Optional race label from the goggles app. Keep the recorder defensive
     // if the config file was edited by hand.

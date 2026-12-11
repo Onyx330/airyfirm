@@ -174,7 +174,7 @@ static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_label_item(cont, buf, 1, ROW_BACK, 1);
 
     lv_obj_t *note = lv_label_create(cont);
-    snprintf(buf, sizeof(buf), "%s.\n%s.\nAIRYFIRM: No OSD and Dual DVR unavailable; independent BoxPro video paths unverified.",
+    snprintf(buf, sizeof(buf), "%s.\n%s.\nAIRYFIRM: No OSD requires validated build; Dual DVR unavailable.",
              _lang("CBR keeps file size steady but quality varies with scene complexity; VBR treats bitrate as a ceiling for steadier quality and smaller files, with higher write peaks"),
              _lang("VBR Quality uses the encoder scale 0-13; Max QP is the quality floor (lower is better but creates larger files), and 40 is the suggested value"));
     lv_label_set_text(note, buf);
@@ -323,6 +323,12 @@ static void page_record_on_click(uint8_t key, int sel) {
         btn_group_toggle_sel(&btn_group_format);
         g_setting.record.format_ts = btn_group_get_sel(&btn_group_format);
         settings_put_bool("record", "format_ts", g_setting.record.format_ts);
+        if (!g_setting.record.format_ts &&
+            g_setting.record.airyfirm_mode == AIRYFIRM_RECORD_NO_OSD) {
+            g_setting.record.airyfirm_mode = AIRYFIRM_RECORD_WITH_OSD;
+            btn_group_set_sel(&btn_group_airyfirm_mode, AIRYFIRM_RECORD_WITH_OSD);
+            ini_putl("record", "airyfirm_mode", AIRYFIRM_RECORD_WITH_OSD, SETTING_INI);
+        }
     } else if (sel == ROW_RECORD_BITRATE) {
         btn_group_toggle_sel(&btn_group_bitrate_scale);
         g_setting.record.bitrate_scale = bitrate_btn_to_setting[btn_group_get_sel(&btn_group_bitrate_scale)];
@@ -350,9 +356,15 @@ static void page_record_on_click(uint8_t key, int sel) {
         btn_group_toggle_sel(&btn_group_airyfirm_mode);
         /* Both independent modes need proof of a clean VI path that leaves
          * the FPGA's live OSD intact. Never persist an unavailable mode. */
-        if (btn_group_get_sel(&btn_group_airyfirm_mode) != AIRYFIRM_RECORD_WITH_OSD) {
-            LOGI("AIRYFIRM clean/dual recording unavailable: BoxPro video paths unverified");
+        int selected = btn_group_get_sel(&btn_group_airyfirm_mode);
+        if (selected == AIRYFIRM_RECORD_DUAL_DVR ||
+            (selected == AIRYFIRM_RECORD_NO_OSD &&
+             (!AIRYFIRM_NO_OSD_AVAILABLE || !g_setting.record.format_ts))) {
+            LOGI("AIRYFIRM recording mode unavailable");
             btn_group_set_sel(&btn_group_airyfirm_mode, AIRYFIRM_RECORD_WITH_OSD);
+        } else {
+            g_setting.record.airyfirm_mode = selected;
+            ini_putl("record", "airyfirm_mode", selected, SETTING_INI);
         }
     } else if (sel == ROW_NAMING_SCHEME) {
         btn_group_toggle_sel(&btn_group_file_naming);

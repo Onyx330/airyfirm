@@ -129,6 +129,14 @@ typedef enum {
 #ifndef AIRYFIRM_ENABLE_DUAL_DVR
 #define AIRYFIRM_ENABLE_DUAL_DVR 0
 #endif
+#ifndef AIRYFIRM_ENABLE_NO_OSD
+#define AIRYFIRM_ENABLE_NO_OSD 0
+#endif
+#if AIRYFIRM_ENABLE_NO_OSD && defined(HDZBOXPRO)
+#define AIRYFIRM_NO_OSD_AVAILABLE 1
+#else
+#define AIRYFIRM_NO_OSD_AVAILABLE 0
+#endif
 
 typedef struct {
     bool mode_manual;

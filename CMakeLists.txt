@@ -15,6 +15,10 @@ else()
 endif()
 
 option(EMULATOR_BUILD "emulate using SDL on host" OFF)
+option(AIRYFIRM_ENABLE_NO_OSD "Experimental BoxPro No OSD path (requires validation)" OFF)
+if(AIRYFIRM_ENABLE_NO_OSD AND NOT HDZ_BOXPRO)
+    message(FATAL_ERROR "AIRYFIRM No OSD is limited to the BoxPro target")
+endif()
 if(NOT EMULATOR_BUILD)
 	set(COMMON_COMPILER_FLAGS "${COMMON_COMPILER_FLAGS} -mfpu=neon -mfloat-abi=hard")
 endif()
@@ -163,6 +167,9 @@ else()
 endif()
 
 add_executable(${PROJECT_NAME} ${SRC_FILES})
+if(AIRYFIRM_ENABLE_NO_OSD)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE AIRYFIRM_ENABLE_NO_OSD=1)
+endif()
 
 target_include_directories(${PROJECT_NAME} PRIVATE 
 	src/
@@ -237,6 +244,9 @@ if(NOT EMULATOR_BUILD)
 	add_executable(record
 		${SRC_FILES_RECORD}
 	)
+	if(AIRYFIRM_ENABLE_NO_OSD)
+		target_compile_definitions(record PRIVATE AIRYFIRM_ENABLE_NO_OSD=1)
+	endif()
 	target_include_directories(record PRIVATE 
 		src/record
 

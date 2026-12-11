@@ -14,6 +14,8 @@ int main(void) {
     assert(strcmp(clean, "/DCIM/100HDZRO/hdz_0042-Race_no_osd.ts") == 0);
     assert(airyfirm_clean_path("20261211-123456.ts", clean, sizeof(clean)) == 0);
     assert(strcmp(clean, "20261211-123456_no_osd.ts") == 0);
+    assert(airyfirm_clean_preview("hdz_0042.jpg", clean, sizeof(clean)) == 0);
+    assert(strcmp(clean, "hdz_0042_no_osd.jpg") == 0);
     assert(airyfirm_clean_path("hdz_0042.mp4", clean, sizeof(clean)) != 0);
     assert(airyfirm_clean_path("../escape.ts", clean, sizeof(clean)) != 0);
     assert(airyfirm_clean_path("hdz_0042.ts", clean, 8) != 0);

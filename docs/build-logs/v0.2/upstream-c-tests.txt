@@ -1,0 +1,9 @@
+command: tcc -Wall test/record/test_avshare_reset.c -o tmp/airyfirm-tests/test_avshare_reset.exe
+In file included from test/record/test_avshare_reset.c:7:
+test/record/../../src/record/avshare.c:21: error: include file 'sys/ipc.h' not found
+
+exit: 1
+command: tcc -Wall -DHDZGOGGLE=1 -Isrc -Isrc/core -Ilib/lvgl -Ilib/log/include -Ilib/minIni/src test/record/test_dvr_naming.c -o tmp/airyfirm-tests/test_dvr_naming.exe
+test/record/test_dvr_naming.c:4: error: include file 'unistd.h' not found
+
+exit: 1

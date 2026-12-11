@@ -13,19 +13,28 @@ static int copy_stem(const char *input, size_t stem_len, const char *ending,
     return 0;
 }
 
-int airyfirm_clean_path(const char *base, char *out, size_t out_size) {
+static int variant_path(const char *base, const char *extension,
+                        const char *ending, char *out, size_t out_size) {
     if (base == NULL || out == NULL || base == out)
         return -1;
     const char *slash = strrchr(base, '/');
     const char *name = slash ? slash + 1 : base;
     const char *dot = strrchr(name, '.');
-    if (name[0] == '\0' || dot == NULL || strcmp(dot, ".ts") != 0 ||
+    if (name[0] == '\0' || dot == NULL || strcmp(dot, extension) != 0 ||
         strstr(base, "..") != NULL || strchr(base, '\\') != NULL)
         return -1;
     size_t stem_len = (size_t)(dot - base);
     if (stem_len == (size_t)(name - base))
         return -1;
-    return copy_stem(base, stem_len, "_no_osd.ts", out, out_size);
+    return copy_stem(base, stem_len, ending, out, out_size);
+}
+
+int airyfirm_clean_path(const char *base, char *out, size_t out_size) {
+    return variant_path(base, ".ts", "_no_osd.ts", out, out_size);
+}
+
+int airyfirm_clean_preview(const char *base, char *out, size_t out_size) {
+    return variant_path(base, ".jpg", "_no_osd.jpg", out, out_size);
 }
 
 int airyfirm_pair_base(const char *clean, char *out, size_t out_size) {

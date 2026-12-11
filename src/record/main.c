@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "avshare.h"
+#include "airyfirm_paths.h"
 #include "confparser.h"
 #include "disk.h"
 #include "ffpack.h"
@@ -304,6 +305,7 @@ int record_start(RecordContext_t *recCtx) {
     }
 
     int ret;
+    bool clean_reserved = false;
     VencSpspps_t veHeader = {NULL, 0};
     int nbFileIndex = recCtx->nbFileIndex;
 
@@ -367,6 +369,21 @@ int record_start(RecordContext_t *recCtx) {
         snprintf(dateString, sizeof(dateString), "%04d%02d%02d-%02d%02d%02d", date->tm_year + 1900, date->tm_mon + 1, date->tm_mday, date->tm_hour, date->tm_min, date->tm_sec);
         snprintf(sFile, sizeof(sFile), "%s%s.%s", recCtx->params.packPath, dateString, recCtx->params.packType);
         break;
+    }
+    if (recCtx->params.airyfirmClean) {
+        char clean[sizeof(sFile)];
+        if (airyfirm_clean_path(sFile, clean, sizeof(clean)) != 0) {
+            ret = -1;
+            goto failed;
+        }
+        memcpy(sFile, clean, strlen(clean) + 1);
+        int fd = open(sFile, O_WRONLY | O_CREAT | O_EXCL, 0644);
+        if (fd < 0) {
+            ret = -1;
+            goto failed;
+        }
+        close(fd);
+        clean_reserved = true;
     }
     }
 
@@ -481,6 +498,13 @@ int record_start(RecordContext_t *recCtx) {
         snprintf(sFile, sizeof(sFile), "%s%s.%s", recCtx->params.packPath, dateString, REC_packSnapTYPE);
         break;
     }
+    if (recCtx->params.airyfirmClean) {
+        char clean[sizeof(sFile)];
+        if (airyfirm_clean_preview(sFile, clean, sizeof(clean)) != 0 ||
+            access(clean, F_OK) == 0)
+            return SUCCESS; /* Keep video; never replace an existing preview. */
+        memcpy(sFile, clean, strlen(clean) + 1);
+    }
     ret = record_takePicture(recCtx, sFile);
 
     record_dumpViParams(&viParams);
@@ -495,7 +519,13 @@ int record_start(RecordContext_t *recCtx) {
 
 failed:
     LOGE("start failed: %d", ret);
+    if (recCtx->params.airyfirmClean)
+        recCtx->stateGo = REC_statStop;
     record_stop(recCtx);
+    if (clean_reserved)
+        unlink(sFile);
+    if (recCtx->params.airyfirmClean)
+        record_saveStatus(recCtx, REC_statusFileError);
     return ret;
 }
 
@@ -531,6 +561,7 @@ bool record_pack(RecordContext_t *recCtx) {
     int nbFileIndex = recCtx->nbFileIndex;
     char dateString[16];
     char sFile[256];
+    bool clean_reserved = false;
     switch (recCtx->params.fileNaming) {
     case NAMING_CONTIGUOUS:
     case NAMING_ELRS:
@@ -547,6 +578,17 @@ bool record_pack(RecordContext_t *recCtx) {
         snprintf(sFile, sizeof(sFile), "%s%s.%s", recCtx->params.packPath, dateString, recCtx->params.packType);
         break;
     }
+    }
+    if (recCtx->params.airyfirmClean) {
+        char clean[sizeof(sFile)];
+        if (airyfirm_clean_path(sFile, clean, sizeof(clean)) != 0)
+            goto failed;
+        memcpy(sFile, clean, strlen(clean) + 1);
+        int fd = open(sFile, O_WRONLY | O_CREAT | O_EXCL, 0644);
+        if (fd < 0)
+            goto failed;
+        close(fd);
+        clean_reserved = true;
     }
 
     FFPack_t *ff = ffpack_openFile(sFile, NULL);
@@ -618,17 +660,31 @@ bool record_pack(RecordContext_t *recCtx) {
         snprintf(sFile, sizeof(sFile), "%s%s.%s", recCtx->params.packPath, dateString, REC_packSnapTYPE);
         break;
     }
+    if (recCtx->params.airyfirmClean) {
+        char clean[sizeof(sFile)];
+        if (airyfirm_clean_preview(sFile, clean, sizeof(clean)) != 0 ||
+            access(clean, F_OK) == 0)
+            return true;
+        memcpy(sFile, clean, strlen(clean) + 1);
+    }
     record_takePicture(recCtx, sFile);
 
     return true;
 
 failed:
     LOGE("create %s failed", sFile);
-    remove(sFile);
     if (recCtx->ff != NULL) {
         record_closeFile(recCtx, "segment_start_failed");
     }
+    if (!recCtx->params.airyfirmClean || clean_reserved)
+        remove(sFile);
     pthread_mutex_unlock(&recCtx->mutex);
+    if (recCtx->params.airyfirmClean) {
+        /* A failed rollover must not leave the run loop with a NULL muxer. */
+        recCtx->stateGo = REC_statStop;
+        record_stop(recCtx);
+        record_saveStatus(recCtx, REC_statusFileError);
+    }
     return true;
 }
 

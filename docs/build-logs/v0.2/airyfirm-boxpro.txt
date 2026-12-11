@@ -1,0 +1,4 @@
+command: cmake -S . -B build_boxpro -DHDZ_BOXPRO=ON -DCMAKE_TOOLCHAIN_FILE=toolchain/share/buildroot/toolchainfile.cmake
+ERROR: The term 'cmake' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+exit: unavailable

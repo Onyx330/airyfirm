@@ -1,0 +1,6 @@
+compiler: xtensa-esp-elf-gcc.exe (crosstool-NG esp-14.2.0_20241119) 14.2.0 command: xtensa-esp32-elf-gcc -std=gnu11 -Wall -Wextra -Werror -fsyntax-only src/record/airyfirm_paths.c test/airyfirm_paths/test_paths.c
+
+exit: 0
+command: xtensa-esp32-elf-gcc -std=gnu11 -Wall -Wextra -Werror -fsyntax-only src/record/rolling.c test/airyfirm_paths/test_rolling.c
+
+exit: 0

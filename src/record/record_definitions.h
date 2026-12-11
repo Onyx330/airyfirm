@@ -6,6 +6,10 @@ extern "C" {
 
 #define MAX_pathLEN         128
 
+#ifndef AIRYFIRM_ENABLE_NO_OSD
+#define AIRYFIRM_ENABLE_NO_OSD 0
+#endif
+
 #define LOCKFILE "/tmp/record.pid"
 #define NOW_RECORDING_FILE "/tmp/now_recording"
 #define LOCKMODE (S_IRUSR|S_IWUSR|S_IRGRP|S_IROTH)

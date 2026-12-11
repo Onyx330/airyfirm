@@ -561,9 +561,15 @@ void settings_load(void) {
     g_setting.record.osd = settings_get_bool("record", "osd", g_setting_defaults.record.osd);
     /* An old setting.ini has no AIRYFIRM key: retain its Record OSD bit. */
     long airyfirm_mode = ini_getl("record", "airyfirm_mode", AIRYFIRM_RECORD_WITH_OSD, SETTING_INI);
-    /* The setting is intentionally inert until channel isolation is proven. */
-    g_setting.record.airyfirm_mode = AIRYFIRM_RECORD_WITH_OSD;
+    /* An unavailable or hand-edited value must never activate a video path. */
+#if AIRYFIRM_NO_OSD_AVAILABLE
+    g_setting.record.airyfirm_mode =
+        airyfirm_mode == AIRYFIRM_RECORD_NO_OSD && g_setting.record.format_ts
+            ? AIRYFIRM_RECORD_NO_OSD : AIRYFIRM_RECORD_WITH_OSD;
+#else
     (void)airyfirm_mode;
+    g_setting.record.airyfirm_mode = AIRYFIRM_RECORD_WITH_OSD;
+#endif
     g_setting.record.audio = settings_get_bool("record", "audio", g_setting_defaults.record.audio);
     g_setting.record.audio_source = ini_getl("record", "audio_source", g_setting_defaults.record.audio_source, SETTING_INI);
     audio_volume = ini_getl("record", "audio_volume", 31, SETTING_INI);

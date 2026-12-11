@@ -1,0 +1,14 @@
+compiler: tcc version 0.9.27 (x86_64 Windows)
+compiler archive SHA256: 34A721949A2583FDFF725312DA092FA0F5F1F284B702E6F811C6954714FAABB2
+command: tcc -Wall src/record/airyfirm_paths.c test/airyfirm_paths/test_paths.c -o tmp/airyfirm-tests/test_paths.exe
+
+compile exit: 0
+command: tmp/airyfirm-tests/test_paths.exe
+
+test exit: 0
+command: tcc -Wall -DAIRYFIRM_TEST_DIRENT_STUB -Itest/airyfirm_paths/compat src/record/rolling.c test/airyfirm_paths/test_rolling.c -o tmp/airyfirm-tests/test_rolling.exe
+
+compile exit: 0
+command: tmp/airyfirm-tests/test_rolling.exe
+
+test exit: 0

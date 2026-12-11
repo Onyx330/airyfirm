@@ -1,0 +1,10 @@
+OS: Microsoft Windows NT 10.0.19044.0
+WSL distro registry: False
+Ubuntu package directory: False
+Docker command: False
+Podman command: False
+CMake command: False
+make command: False
+BoxPro toolchain: False
+Portable TinyCC: extracted under F:\AIRYFIRM\tooling\tcc; host unit tests only
+TinyCC archive SHA256: 34A721949A2583FDFF725312DA092FA0F5F1F284B702E6F811C6954714FAABB2

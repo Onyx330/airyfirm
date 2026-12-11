@@ -65,6 +65,13 @@ bool rolling_is_candidate(const char *name) {
     if (dot == NULL) {
         return false;
     }
+    const char *stem_end = dot;
+    static const char clean_suffix[] = "_no_osd";
+    size_t const suffix_len = sizeof(clean_suffix) - 1;
+    if (strcasecmp(dot, DOT REC_packTS) == 0 &&
+        (size_t)(dot - name) >= suffix_len &&
+        strncmp(dot - suffix_len, clean_suffix, suffix_len) == 0)
+        stem_end = dot - suffix_len;
 
     /* Digits and ELRS schemes: hdz_NNNN.ext and hdz_NNNN-<label>.ext */
     size_t const prefix_len = strlen(REC_packPREFIX);
@@ -74,14 +81,14 @@ bool rolling_is_candidate(const char *name) {
             return false;
         }
         p += REC_packIndexLEN;
-        if (p == dot) {
+        if (p == stem_end) {
             return true;
         }
-        return (*p == '-') && ((p + 1) < dot);
+        return (*p == '-') && ((p + 1) < stem_end);
     }
 
     /* Date scheme: YYYYMMDD-HHMMSS.ext */
-    if ((size_t)(dot - name) == 15 && name[8] == '-') {
+    if ((size_t)(stem_end - name) == 15 && name[8] == '-') {
         return rolling_all_digits(name, 8) && rolling_all_digits(name + 9, 6);
     }
 

@@ -1,0 +1,4 @@
+command: cmake -S . -B build_emu_boxpro -DEMULATOR_BUILD=ON -DHDZ_BOXPRO=ON -DHDZ_GOGGLE=OFF -DHDZ_GOGGLE2=OFF
+ERROR: The term 'cmake' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+exit: unavailable

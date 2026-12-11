@@ -57,6 +57,7 @@ typedef struct
     uint64_t    packSize;
     bool        enableAudio;
     bool        rolling;
+    bool        airyfirmClean;
     FileNaming_t fileNaming;
     char        label[REC_labelMAXLEN];
 } RecordParams_t;
