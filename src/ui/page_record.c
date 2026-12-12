@@ -297,6 +297,10 @@ static void page_record_exit_vbr_max_qp() {
 }
 
 static void page_record_exit() {
+    // The page and label persist in LVGL's menu, but its temporary notice
+    // must not remain visible if the user returns before the timer expires.
+    if (rec_mode_notice_timer)
+        rec_mode_notice_timer_cb(rec_mode_notice_timer);
     if (stop_delay_focused) {
         page_record_exit_stop_delay();
     }
