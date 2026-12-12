@@ -364,6 +364,15 @@ static void flash_goggle() {
     lv_obj_add_flag(bar_goggle, LV_OBJ_FLAG_HIDDEN);
 }
 
+// Upstream fix (Ripples, found by AIRYFIRM V0.6 emulator testing): when
+// /mnt/app/version is missing or unreadable, generate_current_version()
+// returned before writing sys_ver->current, and the Firmware page printed
+// uninitialised stack bytes as "Current Version". Always fill it.
+static void current_version_unknown_app(sys_version_t *sys_ver) {
+    snprintf(sys_ver->current, CURRENT_VER_MAX, "app: N/A rx0: %u rx1: %u va: %u",
+             sys_ver->rx0, sys_ver->rx1, sys_ver->va);
+}
+
 int generate_current_version(sys_version_t *sys_ver) {
     sys_ver->va = I2C_Read(ADDR_FPGA, 0xff);
     sys_ver->rx0 = rx_status[0].rx_ver;
@@ -372,6 +381,8 @@ int generate_current_version(sys_version_t *sys_ver) {
     sys_ver->app_minor = 0;
     sys_ver->app_patch = 0;
     memset(sys_ver->commit, 0, sizeof(sys_ver->commit));
+
+    current_version_unknown_app(sys_ver);
 
     FILE *fp = fopen("/mnt/app/version", "r");
     if (!fp) {
