@@ -14,7 +14,10 @@
 #include "driver/hardware.h"
 #include "driver/screen.h"
 #include "lang/language.h"
+#include "ui/airy_theme.h"
+#include "ui/airy_theme_apply.h"
 #include "ui/page_common.h"
+#include "ui/page_imagesettings.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // locals
@@ -40,6 +43,8 @@ enum {
     IMS_SATURATION,
     IMS_CONTRAST,
     IMS_AUTO_OFF,
+    IMS_THEME,         // AIRYFIRM: AIRY Theme selector
+    IMS_THEME_RESTORE, // AIRYFIRM: Restore Default Theme
     IMS_BACK,
     IMS_RESET,
 };
@@ -117,15 +122,30 @@ static void ims_page_init(setting_image_source_t source) {
     ims_page.items[IMS_AUTO_OFF].value = g_setting.image.auto_off;
     ims_page.items[IMS_AUTO_OFF].state = 0;
 
+    ims_page.items[IMS_THEME].x = x;
+    ims_page.items[IMS_THEME].y = y + 150;
+    ims_page.items[IMS_THEME].type = 1;
+    strcpy(ims_page.items[IMS_THEME].title, "AIRY Theme");
+    ims_page.items[IMS_THEME].range[0] = 0;
+    ims_page.items[IMS_THEME].range[1] = AIRY_THEME_COUNT - 1;
+    ims_page.items[IMS_THEME].value = g_setting.airy.theme;
+    ims_page.items[IMS_THEME].state = 0;
+
+    ims_page.items[IMS_THEME_RESTORE].x = x;
+    ims_page.items[IMS_THEME_RESTORE].y = y + 175;
+    ims_page.items[IMS_THEME_RESTORE].type = 0;
+    strcpy(ims_page.items[IMS_THEME_RESTORE].title, "Restore Default Theme");
+    ims_page.items[IMS_THEME_RESTORE].state = 0;
+
     ims_page.items[IMS_BACK].x = x;
-    ims_page.items[IMS_BACK].y = y + 150;
+    ims_page.items[IMS_BACK].y = y + 200;
     ims_page.items[IMS_BACK].type = 0;
     snprintf(buf, sizeof(buf), "< %s", _lang("Back"));
     strcpy(ims_page.items[IMS_BACK].title, buf);
     ims_page.items[IMS_BACK].state = 0;
 
     ims_page.items[IMS_RESET].x = x + 200;
-    ims_page.items[IMS_RESET].y = y + 150;
+    ims_page.items[IMS_RESET].y = y + 200;
     ims_page.items[IMS_RESET].type = 0;
     snprintf(buf, sizeof(buf), "%s", _lang("Reset All"));
     strcpy(ims_page.items[IMS_RESET].title, buf);
@@ -154,15 +174,19 @@ static void show_ims_slider(uint8_t index) {
     lv_point_t points[2];
     bool source_loading = index == IMS_SOURCE && ims_hdzero_loading;
 
+    // AIRYFIRM: colours follow the AIRY Theme (unselected, focused, editing).
+    const lv_color_t c_idle = lv_color_hex(airy_theme_hex(AIRY_ROLE_TEXT_DIS));
+    const lv_color_t c_focus = lv_color_hex(airy_theme_hex(AIRY_ROLE_TEXT));
+    const lv_color_t c_edit = lv_color_hex(airy_theme_hex(AIRY_ROLE_ACTIVE));
     if (p_slider->state == 0) { // 0=not selected, 1=selected, 2=slider bar selected
-        label_dsc.color = DARK_GRAY;
-        line_dsc.color = DARK_GRAY;
+        label_dsc.color = c_idle;
+        line_dsc.color = c_idle;
     } else if (p_slider->state == 1) {
-        label_dsc.color = LIGHT_WHITE;
-        line_dsc.color = LIGHT_WHITE;
+        label_dsc.color = c_focus;
+        line_dsc.color = c_focus;
     } else {
-        label_dsc.color = p_slider->type == 0 ? LIGHT_GREEN : LIGHT_WHITE;
-        line_dsc.color = LIGHT_GREEN;
+        label_dsc.color = p_slider->type == 0 ? c_edit : c_focus;
+        line_dsc.color = c_edit;
     }
 
     lv_canvas_draw_text(canvas_ims, p_slider->x, p_slider->y, 200, &label_dsc, p_slider->title);
@@ -173,6 +197,10 @@ static void show_ims_slider(uint8_t index) {
     }
 
     switch (index) {
+    case IMS_THEME:
+        snprintf(buf, sizeof(buf), "%s", airy_theme_name((airy_theme_t)p_slider->value));
+        break;
+
     case IMS_AUTO_OFF: { // auto off
         if (p_slider->value == 4)
             snprintf(buf, sizeof(buf), "%s", _lang("Never"));
@@ -209,7 +237,7 @@ void ims_update() {
 
     // Clear background
     lv_obj_clear_flag(canvas_ims, LV_OBJ_FLAG_HIDDEN);
-    lv_canvas_fill_bg(canvas_ims, DARK, LV_OPA_COVER);
+    lv_canvas_fill_bg(canvas_ims, lv_color_hex(airy_theme_hex(AIRY_ROLE_PAGE_BG)), LV_OPA_COVER);
 
     // Draw each items
     for (uint8_t i = 0; i < IMS_ITEM_COUNT; i++) {
@@ -408,6 +436,12 @@ uint8_t ims_key(uint8_t key) {
                 g_bShowIMS = false;
                 ims_save();
                 ret = 1;
+            } else if (ims_page.selection == IMS_THEME_RESTORE) {
+                // AIRYFIRM: back to the default theme; image values untouched.
+                airy_settings_put_theme(&g_setting.airy, AIRY_DEFAULT_THEME, SETTING_INI);
+                airy_theme_apply(g_setting.airy.theme);
+                page_imagesettings_sync_theme();
+                ims_page.items[IMS_THEME].value = g_setting.airy.theme;
             } else if (ims_page.selection == IMS_RESET) { //"Reset All"
                 g_setting.image.analog = g_setting_defaults.image.analog;
                 g_setting.image.hdzero = g_setting_defaults.image.hdzero;
@@ -500,6 +534,15 @@ uint8_t ims_key(uint8_t key) {
         case IMS_AUTO_OFF:
             g_setting.image.auto_off = ims_page.items[IMS_AUTO_OFF].value;
             ini_putl("image", "auto_off", g_setting.image.auto_off, SETTING_INI);
+            break;
+
+        case IMS_THEME:
+            // AIRYFIRM: menu colours only; the camera image is not affected.
+            if (ims_page.items[IMS_THEME].value != (int16_t)g_setting.airy.theme) {
+                airy_settings_put_theme(&g_setting.airy, (airy_theme_t)ims_page.items[IMS_THEME].value, SETTING_INI);
+                airy_theme_apply(g_setting.airy.theme);
+                page_imagesettings_sync_theme();
+            }
             break;
 
         default:

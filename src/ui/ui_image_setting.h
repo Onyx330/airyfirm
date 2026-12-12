@@ -10,7 +10,7 @@ extern "C" {
 #include "core/settings.h"
 
 #define IMS_CANVAS_WIDTH  430
-#define IMS_CANVAS_HEIGHT 190
+#define IMS_CANVAS_HEIGHT 240 /* AIRYFIRM: +2 rows for AIRY Theme */
 #define SLIDER_XSTART     170
 #define SLIDER_XEND       350
 #define SLIDER_WIDTH      5
@@ -21,7 +21,7 @@ extern "C" {
 #define LIGHT_WHITE lv_color_make(254, 254, 254)
 #define LIGHT_GREEN lv_color_make(0, 255, 0)
 
-#define IMS_ITEM_COUNT 8
+#define IMS_ITEM_COUNT 10
 
 typedef struct {
     int16_t x; // start pos

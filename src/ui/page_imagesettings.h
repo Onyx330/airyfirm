@@ -12,6 +12,8 @@ extern page_pack_t pp_imagesettings;
 
 void set_slider_value();
 
+void page_imagesettings_sync_theme(void);
+
 #ifdef __cplusplus
 }
 #endif

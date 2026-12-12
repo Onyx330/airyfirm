@@ -39,6 +39,15 @@ static setting_image_source_t image_source_from_source(source_t source) {
     }
 }
 
+static btn_group_t btn_group_airy_theme;
+static bool airy_theme_row_created = false;
+
+// AIRYFIRM: keep the preview row in step when the theme changes in the overlay.
+void page_imagesettings_sync_theme(void) {
+    if (airy_theme_row_created)
+        btn_group_set_sel(&btn_group_airy_theme, g_setting.airy.theme);
+}
+
 static lv_obj_t *page_imagesettings_create(lv_obj_t *parent, panel_arr_t *arr) {
     char buf[288];
     lv_obj_t *page = lv_menu_page_create(parent, NULL);
@@ -73,8 +82,18 @@ static lv_obj_t *page_imagesettings_create(lv_obj_t *parent, panel_arr_t *arr) {
     snprintf(buf, sizeof(buf), "Panel %s", _lang("Auto Off"));
     create_slider_item(&slider_group4, cont, buf, 3, g_setting.image.auto_off, 4);
 
+    // AIRYFIRM: AIRY Theme (menu colours only), edited in the image
+    // settings overlay like the rows above.
+    create_btn_group_item2(&btn_group_airy_theme, cont, AIRY_THEME_COUNT, "AIRY Theme",
+                           airy_theme_name(AIRY_THEME_PURPLE), airy_theme_name(AIRY_THEME_BLUE),
+                           airy_theme_name(AIRY_THEME_BLACK), airy_theme_name(AIRY_THEME_WHITE),
+                           airy_theme_name(AIRY_THEME_RED), airy_theme_name(AIRY_THEME_GRAY), 5); // 2 rows
+    btn_group_set_sel(&btn_group_airy_theme, g_setting.airy.theme);
+    airy_theme_row_created = true;
+    create_label_item(cont, "Restore Default Theme", 1, 7, 1);
+
     snprintf(buf, sizeof(buf), "< %s", _lang("Back"));
-    create_label_item(cont, buf, 1, 5, 1);
+    create_label_item(cont, buf, 1, 8, 1);
 
     lv_obj_t *label2 = lv_label_create(cont);
     snprintf(buf, sizeof(buf), "%s.\n %s.",
@@ -87,7 +106,7 @@ static lv_obj_t *page_imagesettings_create(lv_obj_t *parent, panel_arr_t *arr) {
     lv_obj_set_style_pad_top(label2, UI_PAGE_TEXT_PAD, 0);
     lv_label_set_long_mode(label2, LV_LABEL_LONG_WRAP);
     lv_obj_set_grid_cell(label2, LV_GRID_ALIGN_START, 1, 4,
-                         LV_GRID_ALIGN_START, 6, 2);
+                         LV_GRID_ALIGN_START, 9, 2);
 
     set_slider_value();
 
@@ -135,6 +154,7 @@ static void page_imagesettings_enter() {
         app_switch_to_analog(g_source_info.source == SOURCE_AV_IN);
     }
 
+    btn_group_set_sel(&btn_group_airy_theme, g_setting.airy.theme);
     app_state_push(APP_STATE_IMS);
     ims_set_source(image_source);
     set_slider_value();

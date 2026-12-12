@@ -8,6 +8,8 @@
 #include "../conf/ui.h"
 
 #include "core/app_state.h"
+#include "core/airy_diag_overlay.h"
+#include "core/airy_profile.h"
 #include "core/common.hh"
 #include "core/osd.h"
 #include "driver/hardware.h"
@@ -23,6 +25,12 @@ enum {
     ROW_OSD_MODE,
     ROW_OSD_STARTUP_VISIBILITY,
     ROW_ADJUST_OSD_ELEMENTS,
+    // AIRYFIRM rows, appended after the original settings.
+    ROW_AIRY_PROFILE,
+    ROW_AIRY_EDIT_CUSTOM,
+    ROW_AIRY_DIAG,
+    ROW_AIRY_DIAG_DETAIL,
+    ROW_AIRY_DIAG_POS,
     ROW_BACK,
 
     ROW_COUNT,
@@ -35,6 +43,10 @@ static lv_coord_t row_dsc[] = {UI_OSD_ROWS};
 static btn_group_t btn_group_osd_orbit;
 static btn_group_t btn_group_osd_mode;
 static btn_group_t btn_group_osd_startup_visibility;
+static btn_group_t btn_group_airy_profile;
+static btn_group_t btn_group_airy_diag;
+static btn_group_t btn_group_airy_diag_detail;
+static btn_group_t btn_group_airy_diag_pos;
 
 static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     char buf[640];
@@ -52,6 +64,9 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     lv_obj_t *cont = lv_obj_create(section);
     lv_obj_set_size(cont, UI_PAGE_VIEW_SIZE);
     lv_obj_set_pos(cont, 0, 0);
+    // AIRYFIRM: two extra rows; grow the page so the original note stays visible.
+    lv_obj_set_height(section, lv_obj_get_style_height(section, 0) + 2 * row_dsc[0]);
+    lv_obj_set_height(cont, lv_obj_get_style_height(cont, 0) + 2 * row_dsc[0]);
     lv_obj_set_layout(cont, LV_LAYOUT_GRID);
     lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_style(cont, &style_context, LV_PART_MAIN);
@@ -68,6 +83,12 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     snprintf(buf, sizeof(buf), "OSD %s", _lang("Mode"));
     create_btn_group_item(&btn_group_osd_mode, cont, 2, buf, "4x3", "16x9", "", "", ROW_OSD_MODE);
     create_btn_group_item(&btn_group_osd_startup_visibility, cont, 3, _lang("At Startup"), _lang("Show"), _lang("Hide"), _lang("Last"), "", ROW_OSD_STARTUP_VISIBILITY);
+    // AIRYFIRM: goggle-native OSD profiles and live diagnostics.
+    create_btn_group_item(&btn_group_airy_profile, cont, 4, "AIRY Profiles", "Freestyle", "Race", "Clean", "Custom", ROW_AIRY_PROFILE);
+    create_label_item(cont, "Edit Custom Profile", 1, ROW_AIRY_EDIT_CUSTOM, 1);
+    create_btn_group_item(&btn_group_airy_diag, cont, 2, "Live Diagnostics", "Off", "On", "", "", ROW_AIRY_DIAG);
+    create_btn_group_item(&btn_group_airy_diag_detail, cont, 3, "Diagnostics Detail", "Compact", "Standard", "Advanced", "", ROW_AIRY_DIAG_DETAIL);
+    create_btn_group_item(&btn_group_airy_diag_pos, cont, 4, "Diagnostics Position", "Top L", "Top R", "Bottom L", "Bottom R", ROW_AIRY_DIAG_POS);
     snprintf(buf, sizeof(buf), "< %s", _lang("Back"));
     create_label_item(cont, buf, 1, ROW_BACK, 1);
 
@@ -86,11 +107,19 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     lv_label_set_long_mode(label_user_hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_grid_cell(label_user_hint, LV_GRID_ALIGN_START, 1, 4,
                          LV_GRID_ALIGN_START, ROW_USER_HINT, 2);
+    // AIRYFIRM: original note unchanged, pulled up/tightened to fit below the
+    // AIRY rows.
+    lv_obj_set_style_translate_y(label_user_hint, -row_dsc[0] / 2, 0);
+    lv_obj_set_style_text_line_space(label_user_hint, -2, 0);
 
     // set ui values from settings
     btn_group_set_sel(&btn_group_osd_orbit, g_setting.osd.orbit);
     btn_group_set_sel(&btn_group_osd_mode, g_setting.osd.embedded_mode);
     btn_group_set_sel(&btn_group_osd_startup_visibility, g_setting.osd.startup_visibility);
+    btn_group_set_sel(&btn_group_airy_profile, g_setting.airy.profile);
+    btn_group_set_sel(&btn_group_airy_diag, g_setting.airy.diag_enabled ? 1 : 0);
+    btn_group_set_sel(&btn_group_airy_diag_detail, g_setting.airy.diag_level);
+    btn_group_set_sel(&btn_group_airy_diag_pos, g_setting.airy.diag_pos);
 
     // Set OSD orbit
     lvgl_screen_orbit(g_setting.osd.orbit > 0);
@@ -125,6 +154,39 @@ static void on_click(uint8_t key, int sel) {
 
     case ROW_ADJUST_OSD_ELEMENTS:
         open_element_pos_preview();
+        break;
+
+    case ROW_AIRY_PROFILE:
+        btn_group_toggle_sel(&btn_group_airy_profile);
+        airy_settings_put_profile(&g_setting.airy, btn_group_get_sel(&btn_group_airy_profile), SETTING_INI);
+        LOGI("AIRY profile: %s", airy_profile_name(g_setting.airy.profile));
+        break;
+
+    case ROW_AIRY_EDIT_CUSTOM:
+        // Custom is the original per-element layout; edit it with the
+        // original Ripples element editor (show/hide, 4:3 and 16:9
+        // positions, save, cancel, reset all).
+        airy_settings_put_profile(&g_setting.airy, AIRY_PROFILE_CUSTOM, SETTING_INI);
+        btn_group_set_sel(&btn_group_airy_profile, AIRY_PROFILE_CUSTOM);
+        open_element_pos_preview();
+        break;
+
+    case ROW_AIRY_DIAG:
+        btn_group_toggle_sel(&btn_group_airy_diag);
+        airy_settings_put_diag_enabled(&g_setting.airy, btn_group_get_sel(&btn_group_airy_diag) == 1, SETTING_INI);
+        airy_diag_overlay_invalidate();
+        break;
+
+    case ROW_AIRY_DIAG_DETAIL:
+        btn_group_toggle_sel(&btn_group_airy_diag_detail);
+        airy_settings_put_diag_level(&g_setting.airy, btn_group_get_sel(&btn_group_airy_diag_detail), SETTING_INI);
+        airy_diag_overlay_invalidate();
+        break;
+
+    case ROW_AIRY_DIAG_POS:
+        btn_group_toggle_sel(&btn_group_airy_diag_pos);
+        airy_settings_put_diag_pos(&g_setting.airy, btn_group_get_sel(&btn_group_airy_diag_pos), SETTING_INI);
+        airy_diag_overlay_invalidate();
         break;
 
     case ROW_OSD_STARTUP_VISIBILITY:
