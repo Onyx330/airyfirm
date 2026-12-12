@@ -20,7 +20,12 @@ int test_has_valid_date(const struct rtc_date *rd);
 setting_t g_setting;
 hw_status_t g_hw_stat;
 source_info_t g_source_info;
-video_resolution_t CAM_MODE = VR_720P60;
+/* CAM_MODE is now a macro over camera_video_snapshot(); stub the snapshot. */
+camera_video_t camera_video_snapshot(void) {
+    camera_video_t camera = {0};
+    camera.mode = VR_720P60;
+    return camera;
+}
 
 static struct rtc_date current_clock;
 static int clock_valid = 1;
@@ -67,6 +72,26 @@ int log_printf(const char *file, const char *func, int line, const int level, co
 
 void test_sync(void) {}
 
+/* AIRYFIRM record-start stubs: count every hardware/recorder side effect. */
+bool g_sdcard_enable;
+bool g_sdcard_ready;
+static int osd_writes;
+static int script_calls;
+static int clean_starts;
+bool sdcard_is_full(void) { return false; }
+void Display_Osd(bool enable) { (void)enable; osd_writes++; }
+uint8_t Display_Osd_Readback(void) { return 0; }
+int system_script(const char *script) { (void)script; script_calls++; return 0; }
+bool airyfirm_clean_session_start(airyfirm_clean_session_t *session, bool sd_ready,
+                                  airyfirm_osd_apply_fn apply, void *context) {
+    clean_starts++;
+    return false;
+}
+bool airyfirm_clean_session_stop(airyfirm_clean_session_t *session, bool legacy_osd,
+                                 airyfirm_osd_apply_fn apply, void *context) {
+    return false;
+}
+
 static void check_recording(int expected) {
     setting_record_naming_t preference = g_setting.record.naming;
     recording_naming = -1;
@@ -105,6 +130,22 @@ int main(void) {
     check_recording(SETTING_NAMING_ELRS);
     current_clock = synced;
     check_recording(SETTING_NAMING_ELRS);
+
+    /* AIRYFIRM: unavailable recording modes must never start the recorder. */
+    g_sdcard_enable = true;
+    g_sdcard_ready = true;
+    g_setting.record.format_ts = true;
+    g_setting.record.airyfirm_mode = AIRYFIRM_RECORD_DUAL_DVR;
+    dvr_cmd(DVR_START);
+    assert(!dvr_is_recording && !record_pending);
+    g_setting.record.airyfirm_mode = AIRYFIRM_RECORD_NO_OSD;
+    dvr_cmd(DVR_START);
+#if AIRYFIRM_NO_OSD_AVAILABLE
+#error "default test build must keep AIRYFIRM No OSD gated"
+#endif
+    assert(!dvr_is_recording && !record_pending);
+    assert(osd_writes == 0 && script_calls == 0 && clean_starts == 0);
+    g_setting.record.airyfirm_mode = AIRYFIRM_RECORD_WITH_OSD;
 
     puts("test_dvr_naming: all checks passed");
     return 0;

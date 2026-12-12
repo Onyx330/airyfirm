@@ -15,7 +15,7 @@ run: test_camera_boxpro test_camera_goggle test_camera_goggle2
 	./test_camera_goggle
 	./test_camera_goggle2
 
-test_camera_boxpro: $(SOURCES) ../../src/driver/hardware-boxpro.c
+test_camera_boxpro: $(SOURCES) ../../src/driver/hardware-boxpro.c ../../src/driver/airyfirm_fpga_osd.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DHDZBOXPRO=1 $^ $(LDFLAGS) -pthread -o $@
 test_camera_goggle: $(SOURCES) ../../src/driver/hardware-goggle.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DHDZGOGGLE=1 $^ $(LDFLAGS) -pthread -o $@
