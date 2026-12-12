@@ -51,8 +51,18 @@ typedef enum {
     ITEM_LIST_TOTAL
 } ITEM_LIST;
 
+// Upstream fix (Ripples, found by AIRYFIRM V0.6 UBSan testing): the year
+// list holds MAX_YEARS_DROPDOWN entries of "YYYY\n" (1500 bytes) but the
+// buffer was 1024 bytes. Once snprintf truncated, j ran past the buffer and
+// "sizeof(list) - j" wrapped to a huge size_t, so the following snprintf
+// calls wrote past list[] into entry[] and the next dropdown.
+#define MAX_YEARS_DROPDOWN    300 // 2023 + 300 == 2323
+#define DROPDOWN_LIST_SIZE    1536
+_Static_assert(MAX_YEARS_DROPDOWN * 5 <= DROPDOWN_LIST_SIZE,
+               "year dropdown does not fit dropdown_list_t.list");
+
 typedef struct {
-    char list[1024];
+    char list[DROPDOWN_LIST_SIZE];
     char entry[32];
 } dropdown_list_t;
 
@@ -65,7 +75,6 @@ typedef struct {
 /**
  *  Globals
  */
-static const int MAX_YEARS_DROPDOWN = 300; // 2023 + 300 == 2323
 static lv_coord_t col_dsc[] = {UI_CLOCK_COLS};
 static lv_coord_t row_dsc[] = {UI_CLOCK_ROWS};
 static item_t page_clock_items[ITEM_LIST_TOTAL] = {0};
@@ -106,11 +115,18 @@ static int page_clock_get_dropdown_index(ITEM_LIST item, const char *sel_opt) {
  * Generic util to generate the content (options) of a dropdown type.
  */
 static void page_clock_build_options(dropdown_list_t *options, int total_entries, int offset, int selected) {
-    for (int i = 0, j = 0; i < total_entries; ++i) {
-        if (i != 0) {
-            j += snprintf(&options->list[j], sizeof(options->list) - j, "\n");
+    size_t j = 0;
+    options->list[0] = '\0';
+    for (int i = 0; i < total_entries; ++i) {
+        const size_t room = sizeof(options->list) - j;
+        const int n = snprintf(&options->list[j], room, "%s%02d", i != 0 ? "\n" : "", i + offset);
+        if (n < 0 || (size_t)n >= room) {
+            // Never write past the buffer and never keep a partial entry.
+            options->list[j] = '\0';
+            LOGE("page_clock: dropdown list truncated at entry %d of %d", i, total_entries);
+            break;
         }
-        j += snprintf(&options->list[j], sizeof(options->list) - j, "%02d", i + offset);
+        j += (size_t)n;
     }
 
     snprintf(options->entry, sizeof(options->entry), "%d", selected);
