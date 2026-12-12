@@ -61,6 +61,15 @@ static bool vbr_max_qp_changed = false;
 static lv_coord_t col_dsc[] = {UI_RECORD_COLS};
 static lv_coord_t row_dsc[] = {UI_RECORD_ROWS};
 
+// The note sits in the last grid row with a span of one: it is START-aligned,
+// so the span only bounds the cell LVGL reads; the wrapped text still flows
+// below. ROW_RECORD_NOTE + span must stay inside UI_RECORD_ROWS (AIRYFIRM
+// V0.6.1: the AIRYFIRM mode row had pushed a 2-row note past the template).
+#define RECORD_NOTE_ROW_SPAN 1
+_Static_assert(ROW_RECORD_NOTE + RECORD_NOTE_ROW_SPAN <= GRID_DSC_TRACKS(row_dsc),
+               "page_record note cell exceeds UI_RECORD_ROWS");
+_Static_assert(ROW_COUNT <= GRID_DSC_TRACKS(row_dsc), "page_record rows exceed UI_RECORD_ROWS");
+
 // Keep the menu in low-to-high order while preserving the numeric values
 // already stored by older firmware (1 = 1/2, 2 = 1/4).
 static const setting_record_bitrate_scale_t bitrate_btn_to_setting[] = {
@@ -185,7 +194,7 @@ static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
     lv_obj_set_style_pad_top(note, UI_PAGE_TEXT_PAD, 0);
     lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
     lv_obj_set_grid_cell(note, LV_GRID_ALIGN_START, 1, 4,
-                         LV_GRID_ALIGN_START, ROW_RECORD_NOTE, 2);
+                         LV_GRID_ALIGN_START, ROW_RECORD_NOTE, RECORD_NOTE_ROW_SPAN);
     lv_obj_clear_flag(arr->panel[ROW_RECORD_NOTE], FLAG_SELECTABLE);
 
     btn_group_set_sel(&btn_group_record_mode, g_setting.record.mode_manual ? 1 : 0);

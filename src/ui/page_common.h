@@ -82,6 +82,13 @@ extern "C" {
 // rows, including its non-selectable note row.
 #define MAX_PANELS 14
 
+// Number of tracks in an LVGL grid descriptor array (excludes the
+// LV_GRID_TEMPLATE_LAST terminator). LVGL does not bounds-check grid cells:
+// a cell whose row_pos + row_span exceeds this count makes lv_grid read past
+// the end of its track arrays (heap-buffer-overflow). Pages assert their
+// highest cell against it at compile time.
+#define GRID_DSC_TRACKS(dsc) ((int)(sizeof(dsc) / sizeof((dsc)[0])) - 1)
+
 #define FLAG_SELECTABLE LV_OBJ_FLAG_USER_1
 #define STATE_DISABLED  LV_STATE_USER_1
 #define COLOR_DISABLED  (lv_color_darken(lv_color_white(), 127))
