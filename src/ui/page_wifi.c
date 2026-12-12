@@ -127,6 +127,15 @@ static char INVALID_FORMAT_STR[64];
  */
 static lv_coord_t col_dsc[] = {UI_WIFI_COLS};
 static lv_coord_t row_dsc[] = {UI_WIFI_ROWS};
+
+// Upstream fix (Ripples, found by AIRYFIRM V0.6 ASan testing): the notes
+// used row 7 with a span of 2, but the BoxPro UI_WIFI_ROWS template has only
+// 8 rows (0..7), so lv_grid read past its track arrays. The notes are
+// START-aligned, so a span of 1 places them identically.
+#define WIFI_NOTE_ROW      7
+#define WIFI_NOTE_ROW_SPAN 1
+_Static_assert(WIFI_NOTE_ROW + WIFI_NOTE_ROW_SPAN <= GRID_DSC_TRACKS(row_dsc),
+               "page_wifi note cell exceeds UI_WIFI_ROWS");
 static page_options_t page_wifi = {0};
 static lv_timer_t *page_wifi_apply_settings_timer = NULL;
 static lv_timer_t *page_wifi_apply_settings_pending_timer = NULL;
@@ -710,7 +719,7 @@ static void page_wifi_create_page_1(lv_obj_t *parent) {
     lv_obj_set_style_text_color(page_wifi.page_1.note, lv_color_hex(TEXT_COLOR_DEFAULT), 0);
     lv_obj_set_style_pad_top(page_wifi.page_1.note, UI_PAGE_TEXT_PAD, 0);
     lv_label_set_long_mode(page_wifi.page_1.note, LV_LABEL_LONG_WRAP);
-    lv_obj_set_grid_cell(page_wifi.page_1.note, LV_GRID_ALIGN_START, 1, 4, LV_GRID_ALIGN_START, 7, 2);
+    lv_obj_set_grid_cell(page_wifi.page_1.note, LV_GRID_ALIGN_START, 1, 4, LV_GRID_ALIGN_START, WIFI_NOTE_ROW, WIFI_NOTE_ROW_SPAN);
 
     page_wifi.page_1.row_count = 7;
 }
@@ -761,7 +770,7 @@ static void page_wifi_create_page_3(lv_obj_t *parent) {
     lv_obj_set_style_text_color(page_wifi.page_3.note, lv_color_hex(TEXT_COLOR_DEFAULT), 0);
     lv_obj_set_style_pad_top(page_wifi.page_3.note, UI_PAGE_TEXT_PAD, 0);
     lv_label_set_long_mode(page_wifi.page_3.note, LV_LABEL_LONG_WRAP);
-    lv_obj_set_grid_cell(page_wifi.page_3.note, LV_GRID_ALIGN_START, 1, 4, LV_GRID_ALIGN_START, 7, 2);
+    lv_obj_set_grid_cell(page_wifi.page_3.note, LV_GRID_ALIGN_START, 1, 4, LV_GRID_ALIGN_START, WIFI_NOTE_ROW, WIFI_NOTE_ROW_SPAN);
     page_wifi_update_page_3_notes();
 
     page_wifi.page_3.row_count = 4;
