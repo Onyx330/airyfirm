@@ -16,6 +16,8 @@
 #include <lvgl/lvgl.h>
 #include <minIni.h>
 
+#include "core/airy_diag_overlay.h"
+#include "core/airy_profile.h"
 #include "core/app_state.h"
 #include "core/battery.h"
 #include "core/common.hh"
@@ -38,6 +40,16 @@
 #include "ui/page_scannow.h"
 #include "ui/ui_image_setting.h"
 #include "ui/ui_porting.h"
+
+// AIRYFIRM profiles: effective visibility of a goggle-native OSD element.
+// Custom returns the stored per-element Show setting unchanged.
+static inline airy_vis_t osd_elem_vis(int element) {
+    return airy_profile_visibility(g_setting.airy.profile, element,
+                                   g_setting.osd.element[element].show);
+}
+static inline bool osd_elem_shown(int element) {
+    return osd_elem_vis(element) != AIRY_VIS_HIDE;
+}
 
 extern const lv_font_t conthrax_26;
 extern const lv_font_t robotomono_26;
@@ -184,7 +196,7 @@ bool osd_element_preview_analog = false;
 void osd_llock_show(bool bShow) {
     char buf[128];
 
-    if (!bShow || !g_setting.osd.element[OSD_GOGGLE_LATENCY_LOCK].show) {
+    if (!bShow || !osd_elem_shown(OSD_GOGGLE_LATENCY_LOCK)) {
         lv_obj_add_flag(g_osd_hdzero.latency_lock[is_fhd], LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -200,7 +212,7 @@ void osd_llock_show(bool bShow) {
 void osd_rec_show(bool bShow) {
     char buf[128];
 
-    if (!bShow || !g_setting.osd.element[OSD_GOGGLE_SD_REC].show) {
+    if (!bShow || !osd_elem_shown(OSD_GOGGLE_SD_REC)) {
         lv_obj_add_flag(g_osd_hdzero.sd_rec[is_fhd], LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -239,7 +251,7 @@ void osd_battery_low_show() {
     } else
         show_gif = battery_is_low();
 
-    if (show_gif && !blink && g_setting.osd.element[OSD_GOGGLE_BATTERY_LOW].show) {
+    if (show_gif && !blink && osd_elem_shown(OSD_GOGGLE_BATTERY_LOW)) {
         osd_resource_path(buf, "%s", is_fhd, lowBattery_gif);
         osd_gif_set_src_cached(g_osd_hdzero.battery_low[is_fhd], osd_gif_src_battery_low[is_fhd],
                                sizeof(osd_gif_src_battery_low[is_fhd]), buf);
@@ -254,7 +266,11 @@ void osd_battery_voltage_show(bool bShow) {
     // The critical stage flashes the voltage and overrides a center-press OSD-off
     // (is_visible) so a dying pack still warns visually; it never overrides the
     // per-element OSD show setting.
-    if (!g_setting.osd.element[OSD_GOGGLE_BATTERY_VOLTAGE].show ||
+    // AIRYFIRM: a profile may reduce the voltage to its critical flash only.
+    const airy_vis_t volt_vis = osd_elem_vis(OSD_GOGGLE_BATTERY_VOLTAGE);
+    if (volt_vis == AIRY_VIS_WARN_ONLY)
+        bShow = false;
+    if (volt_vis == AIRY_VIS_HIDE ||
         (!bShow && lvl != BATTERY_WARN_CRITICAL)) {
         lv_obj_add_flag(g_osd_hdzero.battery_voltage[is_fhd], LV_OBJ_FLAG_HIDDEN);
         return;
@@ -291,7 +307,7 @@ void osd_battery_voltage_show(bool bShow) {
 }
 
 void osd_clock_date_show(bool bShow) {
-    if (!bShow || !g_setting.osd.element[OSD_GOGGLE_CLOCK_DATE].show) {
+    if (!bShow || !osd_elem_shown(OSD_GOGGLE_CLOCK_DATE)) {
         lv_obj_add_flag(g_osd_hdzero.clock[is_fhd][OSD_CLOCK_DATE], LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -302,7 +318,7 @@ void osd_clock_date_show(bool bShow) {
 }
 
 void osd_clock_time_show(bool bShow) {
-    if (!bShow || !g_setting.osd.element[OSD_GOGGLE_CLOCK_TIME].show) {
+    if (!bShow || !osd_elem_shown(OSD_GOGGLE_CLOCK_TIME)) {
         lv_obj_add_flag(g_osd_hdzero.clock[is_fhd][OSD_CLOCK_TIME], LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(g_osd_hdzero.clock[is_fhd][OSD_CLOCK_FORMAT], LV_OBJ_FLAG_HIDDEN);
         return;
@@ -328,7 +344,7 @@ void osd_clock_show(bool bShow) {
 
 void osd_topfan_show(bool bShow) {
     char buf[128];
-    if (!bShow || !g_setting.osd.element[OSD_GOGGLE_TOPFAN_SPEED].show) {
+    if (!bShow || !osd_elem_shown(OSD_GOGGLE_TOPFAN_SPEED)) {
         lv_obj_add_flag(g_osd_hdzero.topfan_speed[is_fhd], LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -342,7 +358,7 @@ void osd_topfan_show(bool bShow) {
 
 void osd_vrxtemp_show() {
     char buf[128];
-    if (g_temperature.is_overheat && g_setting.osd.element[OSD_GOGGLE_VRX_TEMP].show) {
+    if (g_temperature.is_overheat && osd_elem_shown(OSD_GOGGLE_VRX_TEMP)) {
         osd_resource_path(buf, "%s", is_fhd, VrxTemp7_gif);
         osd_gif_set_src_cached(g_osd_hdzero.vrx_temp[is_fhd], osd_gif_src_vrx_temp[is_fhd],
                                sizeof(osd_gif_src_vrx_temp[is_fhd]), buf);
@@ -353,7 +369,7 @@ void osd_vrxtemp_show() {
 
 void osd_vlq_show(bool bShow) {
     char buf[128];
-    if (!bShow || !g_setting.osd.element[OSD_GOGGLE_VLQ].show) {
+    if (!bShow || !osd_elem_shown(OSD_GOGGLE_VLQ)) {
         lv_obj_add_flag(g_osd_hdzero.vlq[is_fhd], LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -404,7 +420,7 @@ void osd_analog_rssi_show(bool bShow) {
     char buf[128];
     // static uint8_t cnt = 0;
 
-    if (!bShow || !g_setting.osd.element[OSD_GOGGLE_ANALOG_RSSI].show) {
+    if (!bShow || !osd_elem_shown(OSD_GOGGLE_ANALOG_RSSI)) {
         lv_obj_add_flag(analog_rssi_bar, LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -582,7 +598,7 @@ void osd_channel_show(bool bShow) {
         }
     }
 
-    if (channel_osd_mode & 0x80 || (bShow && channel_osd_mode && g_setting.osd.element[OSD_GOGGLE_CHANNEL].show)) {
+    if (channel_osd_mode & 0x80 || (bShow && channel_osd_mode && osd_elem_shown(OSD_GOGGLE_CHANNEL))) {
         lv_label_set_text(g_osd_hdzero.channel[is_fhd], buf);
         lv_obj_set_style_text_color(g_osd_hdzero.channel[is_fhd], color, 0);
         lv_obj_clear_flag(g_osd_hdzero.channel[is_fhd], LV_OBJ_FLAG_HIDDEN);
@@ -917,6 +933,7 @@ void osd_hdzero_update(void) {
         // some elements might not be visible, set dummy sources to show them
         osd_elements_set_dummy_sources();
         osd_show_all_elements();
+        airy_diag_overlay_hide();
         return;
     }
 
@@ -960,7 +977,7 @@ void osd_hdzero_update(void) {
         lv_img_set_src(g_osd_hdzero.vtx_temp[is_fhd], buf);
     }
 
-    if (showRXOSD && source_is_hdzero && g_setting.osd.element[OSD_GOGGLE_VTX_TEMP].show)
+    if (showRXOSD && source_is_hdzero && osd_elem_shown(OSD_GOGGLE_VTX_TEMP))
         lv_obj_clear_flag(g_osd_hdzero.vtx_temp[is_fhd], LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(g_osd_hdzero.vtx_temp[is_fhd], LV_OBJ_FLAG_HIDDEN);
@@ -999,22 +1016,22 @@ void osd_hdzero_update(void) {
     osd_resource_path(buf, "ant%d.bmp", is_fhd, RSSI2Ant(rx_status[1].rx_rssi[0]));
     lv_img_set_src(g_osd_hdzero.ant3[is_fhd], buf);
 
-    if (showRXOSD && source_is_hdzero && g_setting.osd.element[OSD_GOGGLE_ANT0].show)
+    if (showRXOSD && source_is_hdzero && osd_elem_shown(OSD_GOGGLE_ANT0))
         lv_obj_clear_flag(g_osd_hdzero.ant0[is_fhd], LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(g_osd_hdzero.ant0[is_fhd], LV_OBJ_FLAG_HIDDEN);
 
-    if (showRXOSD && source_is_hdzero && g_setting.osd.element[OSD_GOGGLE_ANT1].show)
+    if (showRXOSD && source_is_hdzero && osd_elem_shown(OSD_GOGGLE_ANT1))
         lv_obj_clear_flag(g_osd_hdzero.ant1[is_fhd], LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(g_osd_hdzero.ant1[is_fhd], LV_OBJ_FLAG_HIDDEN);
 
-    if (showRXOSD && source_is_hdzero && g_setting.osd.element[OSD_GOGGLE_ANT2].show)
+    if (showRXOSD && source_is_hdzero && osd_elem_shown(OSD_GOGGLE_ANT2))
         lv_obj_clear_flag(g_osd_hdzero.ant2[is_fhd], LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(g_osd_hdzero.ant2[is_fhd], LV_OBJ_FLAG_HIDDEN);
 
-    if (showRXOSD && source_is_hdzero && g_setting.osd.element[OSD_GOGGLE_ANT3].show)
+    if (showRXOSD && source_is_hdzero && osd_elem_shown(OSD_GOGGLE_ANT3))
         lv_obj_clear_flag(g_osd_hdzero.ant3[is_fhd], LV_OBJ_FLAG_HIDDEN);
     else
         lv_obj_add_flag(g_osd_hdzero.ant3[is_fhd], LV_OBJ_FLAG_HIDDEN);
@@ -1032,6 +1049,13 @@ void osd_hdzero_update(void) {
 
 #endif
     }
+
+    // AIRYFIRM Live Diagnostics (no-op while Off; throttled while On).
+    airy_diag_overlay_update(is_fhd, g_setting.osd.is_visible);
+}
+
+bool osd_is_layer(const lv_obj_t *obj) {
+    return obj && (obj == scr_osd[0] || obj == scr_osd[1]);
 }
 
 int osd_clear(void) {
@@ -1229,6 +1253,10 @@ int osd_init(void) {
 #endif
 
     embedded_osd_init(1);
+
+    // AIRYFIRM Live Diagnostics: one read-only label per OSD layer.
+    airy_diag_overlay_init(scr_osd[0], DISP_HOR_RES_HD, DISP_VER_RES_HD,
+                           scr_osd[1], DISP_HOR_RES_FHD, DISP_VER_RES_FHD);
 
     sem_init(&osd_semaphore, 0, 1);
 

@@ -137,6 +137,9 @@ void osd_analog_rssi_update_location();
 // bar) or the HDZero-only ones. Set by ui_osd_element_pos.
 extern bool osd_element_preview_analog;
 #endif
+/* AIRYFIRM: true for the goggle OSD layers (excluded from UI theming). */
+bool osd_is_layer(const lv_obj_t *obj);
+
 #ifdef __cplusplus
 }
 #endif

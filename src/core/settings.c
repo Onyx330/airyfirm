@@ -294,6 +294,13 @@ const setting_t g_setting_defaults = {
         .calib_min = 1600,
         .calib_max = 2100,
     },
+    .airy = {
+        .profile = AIRY_PROFILE_CUSTOM,
+        .theme = AIRY_DEFAULT_THEME,
+        .diag_enabled = false,
+        .diag_level = AIRY_DIAG_COMPACT,
+        .diag_pos = AIRY_DIAG_POS_TOP_RIGHT,
+    },
     .has_all_features = true,
 };
 
@@ -498,6 +505,8 @@ void settings_load(void) {
     // osd
     g_setting.osd.orbit = ini_getl("osd", "orbit", g_setting_defaults.osd.orbit, SETTING_INI);
     g_setting.osd.embedded_mode = ini_getl("osd", "embedded_mode", g_setting_defaults.osd.embedded_mode, SETTING_INI);
+    /* AIRYFIRM: own [airy] section; absent or invalid keys fall back per key. */
+    airy_settings_load(&g_setting.airy, SETTING_INI);
     g_setting.osd.startup_visibility = ini_getl("osd", "startup_visibility", g_setting_defaults.osd.startup_visibility, SETTING_INI);
 
     switch (g_setting.osd.startup_visibility) {

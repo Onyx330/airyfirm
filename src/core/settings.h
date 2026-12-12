@@ -7,6 +7,8 @@ extern "C" {
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "core/airy_settings.h"
+
 typedef struct {
     uint8_t top_speed;
     bool auto_mode;
@@ -396,6 +398,7 @@ typedef struct {
     setting_storage_t storage;
     language_t language;
     setting_analog_rssi_t analog_rssi;
+    airy_setting_t airy; /* AIRYFIRM [airy] section */
     bool has_all_features;
 } setting_t;
 

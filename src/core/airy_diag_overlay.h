@@ -1,0 +1,33 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <lvgl/lvgl.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Read-only diagnostics label on the goggle OSD layer (one per resolution).
+ * It never takes input focus and never touches the FC DisplayPort grid. */
+void airy_diag_overlay_init(lv_obj_t *layer_hd, int hd_w, int hd_h,
+                            lv_obj_t *layer_fhd, int fhd_w, int fhd_h);
+
+/* Called from the existing OSD update loop. Does nothing (no sampling, no
+ * redraw) while diagnostics are Off; otherwise refreshes at most every
+ * AIRY_DIAG_UPDATE_MS from cached globals (no I2C, no file I/O). */
+void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible);
+
+/* Hide immediately (e.g. element-position preview, settings turned Off). */
+void airy_diag_overlay_hide(void);
+
+/* Settings changed: re-place and refresh on the next update. */
+void airy_diag_overlay_invalidate(void);
+
+/* Number of telemetry snapshots taken (for tests / overhead logging). */
+uint32_t airy_diag_overlay_sample_count(void);
+
+#ifdef __cplusplus
+}
+#endif
