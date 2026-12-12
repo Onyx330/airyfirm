@@ -280,7 +280,7 @@ static inline int UI_STATUS_BAR_LABEL_WIDTH() {
 #define UI_INPUT_ROWS                     40, 40, 40, 40, 40, 40, 40, 40, 40, LV_GRID_TEMPLATE_LAST
 #define UI_INPUT_OPTION_HEIGHT            200
 #define UI_INPUT_DROPDOWN_WIDTH           210
-#define UI_OSD_COLS                       106, 152, 106, 100, 100, 100, LV_GRID_TEMPLATE_LAST // AIRYFIRM: wider label col for AIRY rows
+#define UI_OSD_COLS                       106, 128, 110, 110, 112, 100, LV_GRID_TEMPLATE_LAST // AIRYFIRM V0.6.1: every option + selection arrow and the last option fit the 780 px page (test/safety/test_osd_row_fit.py)
 #define UI_OSD_ROWS                       40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, LV_GRID_TEMPLATE_LAST
 #define UI_OSD_TEXT_FONT                  &lv_font_montserrat_14
 #define UI_PLAYBACK_COLS                  210, 210, 210, LV_GRID_TEMPLATE_LAST

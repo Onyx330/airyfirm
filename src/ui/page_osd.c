@@ -87,8 +87,8 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_btn_group_item(&btn_group_airy_profile, cont, 4, "AIRY Profiles", "Freestyle", "Race", "Clean", "Custom", ROW_AIRY_PROFILE);
     create_label_item(cont, "Edit Custom Profile", 1, ROW_AIRY_EDIT_CUSTOM, 1);
     create_btn_group_item(&btn_group_airy_diag, cont, 2, "Live Diagnostics", "Off", "On", "", "", ROW_AIRY_DIAG);
-    create_btn_group_item(&btn_group_airy_diag_detail, cont, 3, "Diagnostics Detail", "Compact", "Standard", "Advanced", "", ROW_AIRY_DIAG_DETAIL);
-    create_btn_group_item(&btn_group_airy_diag_pos, cont, 4, "Diagnostics Position", "Top L", "Top R", "Bottom L", "Bottom R", ROW_AIRY_DIAG_POS);
+    create_btn_group_item(&btn_group_airy_diag_detail, cont, 3, "Diag Detail", "Compact", "Standard", "Advanced", "", ROW_AIRY_DIAG_DETAIL);
+    create_btn_group_item(&btn_group_airy_diag_pos, cont, 4, "Diag Position", "Top L", "Top R", "Bottom L", "Bottom R", ROW_AIRY_DIAG_POS);
     snprintf(buf, sizeof(buf), "< %s", _lang("Back"));
     create_label_item(cont, buf, 1, ROW_BACK, 1);
 

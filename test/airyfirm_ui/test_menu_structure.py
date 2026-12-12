@@ -121,7 +121,7 @@ def main():
                    "ROW_ADJUST_OSD_ELEMENTS", "ROW_AIRY_PROFILE", "ROW_AIRY_EDIT_CUSTOM",
                    "ROW_AIRY_DIAG,", "ROW_AIRY_DIAG_DETAIL", "ROW_AIRY_DIAG_POS", "ROW_BACK"])
     for label in ['"AIRY Profiles"', '"Edit Custom Profile"', '"Live Diagnostics"',
-                  '"Diagnostics Detail"', '"Diagnostics Position"']:
+                  '"Diag Detail"', '"Diag Position"']:
         assert label in osd, label
     ims = (ROOT / "src/ui/ui_image_setting.c").read_text()
     in_order(ims, ["IMS_SOURCE,", "IMS_PANEL,", "IMS_BRIGHTNESS,", "IMS_SATURATION,", "IMS_CONTRAST,",
