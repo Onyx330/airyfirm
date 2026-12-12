@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <log/log.h>
 #include <minIni.h>
 
 #include "../conf/ui.h"
