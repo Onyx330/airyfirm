@@ -18,3 +18,13 @@
 - Fixed the V0.4 compile failure (`page_record.c` used `LOGI` without `log/log.h`).
 - Repaired `test/video` (link `airyfirm_fpga_osd.c`) and `test/record` (upstream `CAM_MODE` macro change); added a mutation-checked test that Dual DVR and gated No OSD never start recording.
 - Output: `F:\AIRYFIRM\output\HDZERO_BOXPRO-77-211-1.2.2-ripples-08709a9.bin` (SHA-256 `b0d21ec8…242c`). Experimental, hardware-unverified. See `docs/AIRYFIRM_V05_RAPOR.md`.
+
+## V0.6 — native UI extensions (emulator-verified, hardware-unverified)
+
+- Original Ripples main menu kept identical (structural test against `3f0461f`); no new top-level menu.
+- OSD submenu: AIRY Profiles (Freestyle/Race/Clean/Custom), Edit Custom Profile (original element editor), Live Diagnostics (Off/On), Diagnostics Detail (Compact/Standard/Advanced), Diagnostics Position (four corners).
+- Image Setting (page + overlay): AIRY Theme (Purple, Blue, Black, White, Red, Gray) and Restore Default Theme; live switch without reflashing, persisted in `[airy]`.
+- Profiles change goggle-native OSD visibility only; critical warnings never hidden; Custom = original element settings.
+- Live Diagnostics: default Off, no sampling while Off, honest values (levels, raw RSSI, N/A), 4:3/16:9-aware placement on the goggle OSD layer.
+- Dual DVR still disabled; SDK research recorded in `docs/AIRYFIRM_V06_DUAL_DVR_RESEARCH.md`.
+- New host tests in `test/airyfirm_ui`. Report: `docs/AIRYFIRM_V06_RAPOR.md`.

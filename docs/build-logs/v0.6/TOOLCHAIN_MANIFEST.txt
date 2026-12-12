@@ -1,0 +1,10 @@
+Build host : Windows 10 LTSC, portable QEMU 11.1.0 (TCG, no WHPX), no WSL, no reboot
+Guest      : Ubuntu 22.04 (Linux 5.15.0-203-generic x86_64), cmake 3.22.1
+Toolchain  : Bootlin armv7-eabihf--musl--stable-2018.02-2 (arm-linux-gcc 6.4.0, Buildroot 2018.02-rc2-00006-g39101b7)
+             archive sha256 fcf96bf164c103285cb2cbe4fa25f708e8adb2cf39b576717c4d42955a744060
+SDK (lib/) : 1301 files, sha256 list identical to Ripples 1.2.2 baseline (build-logs/lib-sha256.txt)
+Flow       : setup.sh -> make -C build_boxpro -j8  (build-scripts/build-v06.sh)
+Gate       : AIRYFIRM_ENABLE_NO_OSD=OFF
+Linker     : only the 2 pre-existing upstream warnings (liblog.so needed by libadecoder.so), same as V0.5
+Host tests : gcc 11.4 (Ubuntu), python3
+Emulator   : -DEMULATOR_BUILD=ON -DHDZ_BOXPRO=ON, SDL2, Xvfb, xdotool, ImageMagick (screenshots only)

@@ -1,0 +1,47 @@
+AIRYFIRM V0.6 test results (local QEMU Ubuntu 22.04 VM)
+
+Firmware build (Bootlin GCC 6.4.0 musl, BoxPro)
+  AIRYFIRM d2bbb5c  BoxPro .bin                          PASS (setup_exit=0, build_exit=0)
+  package: HDZBOXPRO_RX-77.bin / HDZBOXPRO_VA-211.bin byte-identical to the V0.5 package
+           app.fex md5 e628247d403821bdb59f1286c8b42eee matches app.fex.md5
+
+Host suites (gcc 11.4) on clean worktree d2bbb5c         result
+  airyfirm_osd                                            PASS
+  airyfirm_paths                                          PASS
+  airyfirm_ui (NEW: profiles, themes, diag, menu structure) PASS
+  battery                                                 PASS
+  framebuffer                                             PASS
+  hdmi                                                    PASS
+  ht                                                      PASS
+  motion                                                  PASS
+  record (DVR naming + Dual DVR / No OSD refusal)         PASS
+  screen                                                  PASS
+  sleep                                                   PASS
+  video                                                   PASS
+  safety/test_bounds.py                                   PASS
+  safety/test_shell_arg.py                                PASS
+  => 14/14 PASS
+
+airyfirm_ui details
+  test_profiles  Custom == original flags; critical (BATTERY_LOW, VRX_TEMP) never hidden; preset tables;
+                 invalid profile/element; 1000x switching stateless; migration from a Ripples ini without
+                 [airy]; persistence round trip with real minIni; unrelated keys untouched; independence
+                 of theme/profile/diag keys; invalid stored values fall back per key; missing file.
+  test_themes    WCAG contrast per theme (text/page >= 7, text/select >= 4.5, ...); all role colours
+                 distinct and never equal to original or warning colours; Red theme far from #FF0000;
+                 remap of original colours; warnings untouched; 600 chained theme switches end correct;
+                 names/default; status bar dark + readable in every theme.
+  test_diag      exact Compact text; levels are supersets; no %, ms, RPM, fps, dBm; N/A paths; level
+                 clamp; analog shows only analog RSSI; buffer never overrun (n=1..199); placement inside
+                 screen and 4:3 picture for 1280x720/1920x1080; refresh gate: 0 samples while Off,
+                 8 samples in 2 s at 250 ms, tick wrap.
+  test_menu_structure.py  main-menu registration block and 20 page-pack names identical to 3f0461f
+                 (git); AIRY rows only inside OSD / Image Setting; Record selector unchanged; ASCII English.
+
+Emulator (BoxPro SDL, genuine captures, see ..\ui-screenshots\README.md)
+  menu navigation with wheel keys, OSD submenu rows, profile cycling + persistence,
+  Edit Custom Profile -> original editor, IMS theme switch live + persisted, diagnostics
+  Compact/Standard/Advanced/Off, Bottom Right + 16:9                       PASS (emulator only)
+
+Not tested on hardware (UNVERIFIED): everything on a real BoxPro (boot, OTA acceptance, video,
+FPGA, sensors, DVR, theme/diag runtime cost). No flashing performed.

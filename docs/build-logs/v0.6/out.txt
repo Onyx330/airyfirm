@@ -1,0 +1,11 @@
+total 12280
+drwxrwxr-x 2 ubuntu ubuntu    4096 Dec 12 12:14 .
+drwxrwxr-x 6 ubuntu ubuntu    4096 Dec 12 12:14 ..
+-rw-rw-r-- 1 ubuntu ubuntu 9809920 Dec 12 12:14 HDZERO_BOXPRO-77-211-1.2.2-ripples-d2bbb5c.bin
+-rwxrwxr-x 1 ubuntu ubuntu 2042424 Dec 12 12:14 HDZGOGGLE
+-rwxrwxr-x 1 ubuntu ubuntu  134416 Dec 12 12:14 record
+-rwxrwxr-x 1 ubuntu ubuntu  577512 Dec 12 12:14 rtspLive
+d51bd94fd54b6005c7bfc3d1f43711f0eb1b20ce1cb21d543f202b383bbe9588  HDZERO_BOXPRO-77-211-1.2.2-ripples-d2bbb5c.bin
+a7e2264a4644503c47344603b4b13961ead42c90d33681903bb9552711c365af  HDZGOGGLE
+601e42250f83b393e3d9a6e0c2ec5c852801e568f7bd23e8b548dae6d5677fa4  record
+a656dc69f627e1dfdd85d45fa31afb46dca746a3d28ad6bc76d72a923b9272d1  rtspLive

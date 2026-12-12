@@ -1,0 +1,28 @@
+started=2026-12-12T12:11:50Z
+Linux airyfirm-build 5.15.0-203-generic #213-Ubuntu SMP Fri Oct 23 13:21:06 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cmake version 3.22.1
+arm-linux-gcc.br_real (Buildroot 2018.02-rc2-00006-g39101b7) 6.4.0
+fcf96bf164c103285cb2cbe4fa25f708e8adb2cf39b576717c4d42955a744060  /home/ubuntu/airyfirm/armv7-eabihf--musl--stable-2018.02-2.tar.bz2
+Preparing worktree (detached HEAD d2bbb5c)
+Updating files:  33% (689/2074)Updating files:  34% (706/2074)Updating files:  35% (726/2074)Updating files:  36% (747/2074)Updating files:  37% (768/2074)Updating files:  38% (789/2074)Updating files:  39% (809/2074)Updating files:  40% (830/2074)Updating files:  41% (851/2074)Updating files:  42% (872/2074)Updating files:  43% (892/2074)Updating files:  44% (913/2074)Updating files:  45% (934/2074)Updating files:  46% (955/2074)Updating files:  47% (975/2074)Updating files:  48% (996/2074)Updating files:  49% (1017/2074)Updating files:  50% (1037/2074)Updating files:  51% (1058/2074)Updating files:  52% (1079/2074)Updating files:  52% (1080/2074)Updating files:  53% (1100/2074)Updating files:  54% (1120/2074)Updating files:  55% (1141/2074)Updating files:  56% (1162/2074)Updating files:  57% (1183/2074)Updating files:  58% (1203/2074)Updating files:  59% (1224/2074)Updating files:  60% (1245/2074)Updating files:  61% (1266/2074)Updating files:  62% (1286/2074)Updating files:  63% (1307/2074)Updating files:  64% (1328/2074)Updating files:  65% (1349/2074)Updating files:  66% (1369/2074)Updating files:  67% (1390/2074)Updating files:  68% (1411/2074)Updating files:  69% (1432/2074)Updating files:  69% (1447/2074)Updating files:  70% (1452/2074)Updating files:  71% (1473/2074)Updating files:  72% (1494/2074)Updating files:  73% (1515/2074)Updating files:  74% (1535/2074)Updating files:  75% (1556/2074)Updating files:  76% (1577/2074)Updating files:  77% (1597/2074)Updating files:  78% (1618/2074)Updating files:  79% (1639/2074)Updating files:  80% (1660/2074)Updating files:  81% (1680/2074)Updating files:  82% (1701/2074)Updating files:  83% (1722/2074)Updating files:  84% (1743/2074)Updating files:  85% (1763/2074)Updating files:  86% (1784/2074)Updating files:  87% (1805/2074)Updating files:  88% (1826/2074)Updating files:  89% (1846/2074)Updating files:  90% (1867/2074)Updating files:  91% (1888/2074)Updating files:  92% (1909/2074)Updating files:  93% (1929/2074)Updating files:  94% (1950/2074)Updating files:  95% (1971/2074)Updating files:  96% (1992/2074)Updating files:  97% (2012/2074)Updating files:  98% (2033/2074)Updating files:  99% (2054/2074)Updating files:  99% (2066/2074)Updating files: 100% (2074/2074)Updating files: 100% (2074/2074), done.
+HEAD is now at d2bbb5c AIRYFIRM V0.6: host tests for profiles, themes, diagnostics and menu structure
+d2bbb5cc49104cb9a2ebf9a6b9776cd8e4b873a5
+setup_exit=0
+AIRYFIRM_ENABLE_NO_OSD:BOOL=OFF
+build_exit=0
+tests=2026-12-12T12:14:40Z
+airyfirm_osd PASS
+airyfirm_paths PASS
+airyfirm_ui PASS
+battery PASS
+framebuffer PASS
+hdmi PASS
+ht PASS
+motion PASS
+record PASS
+screen PASS
+sleep PASS
+video PASS
+safety/test_bounds.py PASS
+safety/test_shell_arg.py PASS
+completed=2026-12-12T12:15:52Z

@@ -1,0 +1,14 @@
+airyfirm_osd PASS
+airyfirm_paths PASS
+airyfirm_ui PASS
+battery PASS
+framebuffer PASS
+hdmi PASS
+ht PASS
+motion PASS
+record PASS
+screen PASS
+sleep PASS
+video PASS
+safety/test_bounds.py PASS
+safety/test_shell_arg.py PASS
