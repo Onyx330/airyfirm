@@ -1,0 +1,2 @@
+/home/ubuntu/airyfirm/toolchain/bin/../lib/gcc/arm-buildroot-linux-musleabihf/6.4.0/../../../../arm-buildroot-linux-musleabihf/bin/ld: warning: liblog.so, needed by /home/ubuntu/v05/airyfirm/lib/softwinner/lib/libadecoder.so, not found (try using -rpath or -rpath-link)
+/home/ubuntu/airyfirm/toolchain/bin/../lib/gcc/arm-buildroot-linux-musleabihf/6.4.0/../../../../arm-buildroot-linux-musleabihf/bin/ld: warning: liblog.so, needed by /home/ubuntu/v05/airyfirm/lib/softwinner/lib/libadecoder.so, not found (try using -rpath or -rpath-link)

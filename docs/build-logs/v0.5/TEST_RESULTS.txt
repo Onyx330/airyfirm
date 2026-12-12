@@ -1,0 +1,34 @@
+AIRYFIRM V0.5 test results (executed in local QEMU Ubuntu 22.04 VM, host gcc 11.4)
+
+Firmware build (Bootlin armv7-eabihf musl 2018.02-2, GCC 6.4.0)
+  baseline 3f0461f  BoxPro .bin            PASS (build_exit=0)
+  AIRYFIRM 23b6eea  BoxPro .bin            FAIL (page_record.c: implicit LOGI, -Werror)
+  AIRYFIRM 08709a9  BoxPro .bin            PASS (build_exit=0)
+  AIRYFIRM 08709a9  No OSD gate ON compile PASS (compile-only HDZGOGGLE+record; NOT packaged)
+
+Host C/Python test suites           baseline   AIRYFIRM 08709a9
+  airyfirm_osd                      n/a        PASS
+  airyfirm_paths                    n/a        PASS
+  battery                           PASS       PASS
+  framebuffer                       PASS       PASS
+  hdmi                              PASS       PASS
+  ht                                PASS       PASS
+  motion                            PASS       PASS
+  record (dvr naming + mode refusal) FAIL*     PASS
+  screen                            PASS       PASS
+  sleep                             PASS       PASS
+  video                             PASS       PASS
+  safety/test_bounds.py             PASS       PASS
+  safety/test_shell_arg.py          PASS       PASS
+  * pre-existing upstream breakage (CAM_MODE became a macro); fixed in AIRYFIRM test.
+  Mutation check: removing the Dual DVR / No OSD refusal in dvr_cmd makes record FAIL.
+
+BoxPro SDL emulator (Linux, Xvfb-less dummy SDL driver)
+  baseline  configure/build PASS, 30 s smoke run alive PASS
+  AIRYFIRM  configure/build PASS, 30 s smoke run alive PASS
+  (smoke only: menu interaction not automated)
+
+Hardware: NOT tested. No flashing, no goggles, no VTX, no flight.
+  No OSD on hardware            UNVERIFIED (gated OFF in packaged .bin)
+  Dual DVR                      UNVERIFIED / not implemented (refused by menu and dvr_cmd)
+  FPGA reg 0x84 live-OSD effect UNVERIFIED

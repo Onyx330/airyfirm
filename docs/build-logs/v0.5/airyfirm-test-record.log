@@ -1,0 +1,9 @@
+make: Entering directory '/home/ubuntu/v05/airyfirm/test/record'
+gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter test_avshare_reset.c -o test_avshare_reset
+gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -DHDZGOGGLE=1 -I../../src -I../../src/core -I../../lib/lvgl -I../../lib/log/include -I../../lib/minIni/src -ffunction-sections -fdata-sections -Wno-unused-function test_dvr_naming.c -Wl,--gc-sections -pthread -o test_dvr_naming
+./test_avshare_reset
+avshare reset
+test_avshare_reset: all checks passed
+./test_dvr_naming
+test_dvr_naming: all checks passed
+make: Leaving directory '/home/ubuntu/v05/airyfirm/test/record'

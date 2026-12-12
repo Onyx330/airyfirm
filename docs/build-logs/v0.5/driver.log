@@ -1,0 +1,22 @@
+started=2026-12-12T09:51:47Z
+Linux airyfirm-build 5.15.0-203-generic #213-Ubuntu SMP Fri Oct 23 13:21:06 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cmake version 3.22.1
+GNU Make 4.3
+arm-linux-gcc.br_real (Buildroot 2018.02-rc2-00006-g39101b7) 6.4.0
+fcf96bf164c103285cb2cbe4fa25f708e8adb2cf39b576717c4d42955a744060  /home/ubuntu/airyfirm/armv7-eabihf--musl--stable-2018.02-2.tar.bz2
+Preparing worktree (detached HEAD 3f0461f)
+HEAD is now at 3f0461f Merge branch 'version-1.2.2'
+configure=baseline 2026-12-12T09:51:57Z
+setup_exit=0
+compile=baseline 2026-12-12T09:52:20Z
+build_exit=0
+result=baseline setup:0 build:0 2026-12-12T09:54:48Z
+Preparing worktree (detached HEAD 08709a9)
+HEAD is now at 08709a9 AIRYFIRM V0.5: repair host tests and cover unavailable recording modes
+configure=airyfirm 2026-12-12T09:54:56Z
+setup_exit=0
+AIRYFIRM_ENABLE_NO_OSD:BOOL=OFF
+compile=airyfirm 2026-12-12T09:55:14Z
+build_exit=0
+result=airyfirm setup:0 build:0 2026-12-12T09:57:47Z
+completed=2026-12-12T09:57:47Z

@@ -1,0 +1,10 @@
+host: local QEMU 11.1.0 TCG (no WHPX/KVM) on Windows 10 LTSC 21H2, guest Ubuntu 22.04.5 x86_64
+Linux airyfirm-build 5.15.0-203-generic #213-Ubuntu SMP Fri Oct 23 13:21:06 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+cmake version 3.22.1
+GNU Make 4.3
+gcc (Ubuntu 11.4.0-1ubuntu1~22.04.4) 11.4.0
+arm-linux-gcc.br_real (Buildroot 2018.02-rc2-00006-g39101b7) 6.4.0
+GNU ld (GNU Binutils) 2.29.1
+toolchain archive: armv7-eabihf--musl--stable-2018.02-2.tar.bz2 (bootlin)
+fcf96bf164c103285cb2cbe4fa25f708e8adb2cf39b576717c4d42955a744060  /home/ubuntu/airyfirm/armv7-eabihf--musl--stable-2018.02-2.tar.bz2
+expected: fcf96bf164c103285cb2cbe4fa25f708e8adb2cf39b576717c4d42955a744060

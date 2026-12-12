@@ -1,0 +1,2 @@
+emu=baseline configure:0 build:0 bin:build_emu/HDZGOGGLE smoke:PASS
+emu=airyfirm configure:0 build:0 bin:build_emu/HDZGOGGLE smoke:PASS

@@ -1,0 +1,14 @@
+make: Entering directory '/home/ubuntu/v05/baseline/test/record'
+gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter test_avshare_reset.c -o test_avshare_reset
+gcc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -DHDZGOGGLE=1 -I../../src -I../../src/core -I../../lib/lvgl -I../../lib/log/include -I../../lib/minIni/src -ffunction-sections -fdata-sections -Wno-unused-function test_dvr_naming.c -Wl,--gc-sections -pthread -o test_dvr_naming
+In file included from ../../src/core/dvr.h:10,
+                 from ../../src/core/dvr.c:1,
+                 from test_dvr_naming.c:15:
+../../src/core/msp_displayport.h:74:42: error: expected ‘)’ before ‘.’ token
+   74 | #define CAM_MODE (camera_video_snapshot().mode)
+      |                                          ^
+test_dvr_naming.c:23:20: note: in expansion of macro ‘CAM_MODE’
+   23 | video_resolution_t CAM_MODE = VR_720P60;
+      |                    ^~~~~~~~
+make: *** [Makefile:20: test_dvr_naming] Error 1
+make: Leaving directory '/home/ubuntu/v05/baseline/test/record'

@@ -1,0 +1,3 @@
+make[1]: Leaving directory '/home/ubuntu/v05/airyfirm/build_noosd_check'
+make: Leaving directory '/home/ubuntu/v05/airyfirm/build_noosd_check'
+noosd_compile_exit=0
