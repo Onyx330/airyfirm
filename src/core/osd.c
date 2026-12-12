@@ -50,6 +50,12 @@ static inline airy_vis_t osd_elem_vis(int element) {
 static inline bool osd_elem_shown(int element) {
     return osd_elem_vis(element) != AIRY_VIS_HIDE;
 }
+// AIRYFIRM V0.6.1: power/thermal warnings override every display preference.
+static inline bool osd_warning_shown(int element, bool osd_visible, bool active, bool critical) {
+    return airy_warning_element_visible(g_setting.airy.profile, element,
+                                        g_setting.osd.element[element].show,
+                                        osd_visible, active, critical);
+}
 
 extern const lv_font_t conthrax_26;
 extern const lv_font_t robotomono_26;
@@ -251,7 +257,7 @@ void osd_battery_low_show() {
     } else
         show_gif = battery_is_low();
 
-    if (show_gif && !blink && osd_elem_shown(OSD_GOGGLE_BATTERY_LOW)) {
+    if (!blink && osd_warning_shown(OSD_GOGGLE_BATTERY_LOW, true, show_gif, show_gif)) {
         osd_resource_path(buf, "%s", is_fhd, lowBattery_gif);
         osd_gif_set_src_cached(g_osd_hdzero.battery_low[is_fhd], osd_gif_src_battery_low[is_fhd],
                                sizeof(osd_gif_src_battery_low[is_fhd]), buf);
@@ -264,14 +270,13 @@ void osd_battery_voltage_show(bool bShow) {
     const bool is_gradual = (g_setting.power.warning_type == SETTING_POWER_WARNING_TYPE_GRADUAL);
     const battery_warn_level_t lvl = is_gradual ? battery_warn_level() : BATTERY_WARN_NONE;
     // The critical stage flashes the voltage and overrides a center-press OSD-off
-    // (is_visible) so a dying pack still warns visually; it never overrides the
-    // per-element OSD show setting.
-    // AIRYFIRM: a profile may reduce the voltage to its critical flash only.
-    const airy_vis_t volt_vis = osd_elem_vis(OSD_GOGGLE_BATTERY_VOLTAGE);
-    if (volt_vis == AIRY_VIS_WARN_ONLY)
-        bShow = false;
-    if (volt_vis == AIRY_VIS_HIDE ||
-        (!bShow && lvl != BATTERY_WARN_CRITICAL)) {
+    // (is_visible) so a dying pack still warns visually.
+    // AIRYFIRM V0.6.1: an active battery warning also overrides the profile and
+    // the per-element Show setting, for every warning type (Beep included), so
+    // no display preference can remove the last visual battery warning.
+    const bool warn_active = is_gradual ? (lvl >= BATTERY_WARN_SLOW) : battery_is_low();
+    const bool warn_critical = is_gradual ? (lvl == BATTERY_WARN_CRITICAL) : warn_active;
+    if (!osd_warning_shown(OSD_GOGGLE_BATTERY_VOLTAGE, bShow, warn_active, warn_critical)) {
         lv_obj_add_flag(g_osd_hdzero.battery_voltage[is_fhd], LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -358,7 +363,7 @@ void osd_topfan_show(bool bShow) {
 
 void osd_vrxtemp_show() {
     char buf[128];
-    if (g_temperature.is_overheat && osd_elem_shown(OSD_GOGGLE_VRX_TEMP)) {
+    if (osd_warning_shown(OSD_GOGGLE_VRX_TEMP, true, g_temperature.is_overheat, g_temperature.is_overheat)) {
         osd_resource_path(buf, "%s", is_fhd, VrxTemp7_gif);
         osd_gif_set_src_cached(g_osd_hdzero.vrx_temp[is_fhd], osd_gif_src_vrx_temp[is_fhd],
                                sizeof(osd_gif_src_vrx_temp[is_fhd]), buf);

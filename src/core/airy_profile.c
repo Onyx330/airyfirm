@@ -52,7 +52,7 @@ static airy_vis_t preset(airy_profile_t profile, int element) {
             return AIRY_VIS_HIDE;
         }
     case AIRY_PROFILE_CLEAN:
-        /* Voltage stays available for its critical flash stage only. */
+        /* Voltage stays available while a battery warning is active. */
         return element == OSD_GOGGLE_BATTERY_VOLTAGE ? AIRY_VIS_WARN_ONLY : AIRY_VIS_HIDE;
     default:
         return AIRY_VIS_HIDE;
@@ -62,13 +62,28 @@ static airy_vis_t preset(airy_profile_t profile, int element) {
 airy_vis_t airy_profile_visibility(airy_profile_t profile, int element, bool user_show) {
     if (element < 0 || element >= OSD_GOGGLE_NUM)
         return AIRY_VIS_HIDE;
+    /* Warning icons are never hidden by a preference, Custom included. */
+    if (airy_profile_is_critical(element))
+        return AIRY_VIS_SHOW;
     if (profile < 0 || profile >= AIRY_PROFILE_COUNT || profile == AIRY_PROFILE_CUSTOM)
         return user_show ? AIRY_VIS_SHOW : AIRY_VIS_HIDE;
     /* Self-test temperature readouts are a service feature: keep user choice. */
     if (element == OSD_GOGGLE_TEMP_TOP || element == OSD_GOGGLE_TEMP_LEFT ||
         element == OSD_GOGGLE_TEMP_RIGHT)
         return user_show ? AIRY_VIS_SHOW : AIRY_VIS_HIDE;
-    if (airy_profile_is_critical(element))
-        return AIRY_VIS_SHOW;
     return preset(profile, element);
+}
+
+bool airy_warning_element_visible(airy_profile_t profile, int element, bool user_show,
+                                  bool osd_visible, bool warning_active, bool warning_critical) {
+    if (element < 0 || element >= OSD_GOGGLE_NUM)
+        return false;
+    if (airy_profile_is_critical(element))
+        return warning_active;
+    const airy_vis_t vis = airy_profile_visibility(profile, element, user_show);
+    if (element == OSD_GOGGLE_BATTERY_VOLTAGE) {
+        const bool wanted = (vis == AIRY_VIS_SHOW) || warning_active;
+        return wanted && (osd_visible || (warning_active && warning_critical));
+    }
+    return vis != AIRY_VIS_HIDE && osd_visible;
 }

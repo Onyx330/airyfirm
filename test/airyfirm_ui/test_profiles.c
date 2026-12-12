@@ -23,13 +23,16 @@ static void write_file(const char *text) {
 
 static void test_custom_is_original(void) {
     for (int e = 0; e < OSD_GOGGLE_NUM; e++) {
+        if (airy_profile_is_critical(e))
+            continue; /* V0.6.1: warning icons are never hidden, see below */
         assert(airy_profile_visibility(AIRY_PROFILE_CUSTOM, e, true) == AIRY_VIS_SHOW);
         assert(airy_profile_visibility(AIRY_PROFILE_CUSTOM, e, false) == AIRY_VIS_HIDE);
     }
 }
 
 static void test_critical_never_hidden_by_presets(void) {
-    for (int p = 0; p < AIRY_PROFILE_CUSTOM; p++)
+    /* Every profile, Custom and out-of-range values included. */
+    for (int p = -1; p <= AIRY_PROFILE_COUNT; p++)
         for (int e = 0; e < OSD_GOGGLE_NUM; e++)
             if (airy_profile_is_critical(e)) {
                 assert(airy_profile_visibility(p, e, false) == AIRY_VIS_SHOW);
@@ -54,7 +57,7 @@ static void test_presets(void) {
     for (unsigned i = 0; i < sizeof(race) / sizeof(race[0]); i++)
         assert(airy_profile_visibility(AIRY_PROFILE_RACE, race[i], false) == AIRY_VIS_SHOW);
     assert(airy_profile_visibility(AIRY_PROFILE_RACE, OSD_GOGGLE_CLOCK_DATE, true) == AIRY_VIS_HIDE);
-    /* Clean: nothing optional; voltage only as its critical flash. */
+    /* Clean: nothing optional; voltage only while a battery warning is active. */
     int shown = 0;
     for (int e = 0; e < OSD_GOGGLE_NUM; e++) {
         airy_vis_t v = airy_profile_visibility(AIRY_PROFILE_CLEAN, e, true);
@@ -67,6 +70,44 @@ static void test_presets(void) {
     /* Self-test temperature readouts keep the user's choice in every profile. */
     assert(airy_profile_visibility(AIRY_PROFILE_CLEAN, OSD_GOGGLE_TEMP_TOP, true) == AIRY_VIS_SHOW);
     assert(airy_profile_visibility(AIRY_PROFILE_RACE, OSD_GOGGLE_TEMP_TOP, false) == AIRY_VIS_HIDE);
+}
+
+/* AIRYFIRM V0.6.1 regression (AF-02): V0.6 hid the battery voltage in Clean
+ * unless the gradual critical stage was reached, so with the default "Both"
+ * warning type only the icon remained and with "Beep" no visual battery
+ * warning remained at all. Every profile x Show setting x OSD toggle must
+ * now keep the power and thermal warnings visible while they are active. */
+static void test_warning_visibility(void) {
+    for (int p = -1; p <= AIRY_PROFILE_COUNT; p++) {
+        for (int user_show = 0; user_show <= 1; user_show++) {
+            for (int osd_visible = 0; osd_visible <= 1; osd_visible++) {
+                /* Icons: exactly while active, regardless of preferences. */
+                assert(airy_warning_element_visible(p, OSD_GOGGLE_BATTERY_LOW, user_show, osd_visible, true, true));
+                assert(!airy_warning_element_visible(p, OSD_GOGGLE_BATTERY_LOW, user_show, osd_visible, false, false));
+                assert(airy_warning_element_visible(p, OSD_GOGGLE_VRX_TEMP, user_show, osd_visible, true, true));
+                assert(!airy_warning_element_visible(p, OSD_GOGGLE_VRX_TEMP, user_show, osd_visible, false, false));
+                /* Voltage: an active warning is shown while the OSD is on... */
+                assert(airy_warning_element_visible(p, OSD_GOGGLE_BATTERY_VOLTAGE, user_show, true, true, false));
+                /* ...and its critical stage even when the OSD is toggled off. */
+                assert(airy_warning_element_visible(p, OSD_GOGGLE_BATTERY_VOLTAGE, user_show, osd_visible, true, true));
+            }
+        }
+    }
+    /* The exact V0.6 failure: Clean + low battery (non-gradual => critical). */
+    assert(airy_warning_element_visible(AIRY_PROFILE_CLEAN, OSD_GOGGLE_BATTERY_VOLTAGE, true, true, true, true));
+    assert(airy_warning_element_visible(AIRY_PROFILE_CLEAN, OSD_GOGGLE_BATTERY_VOLTAGE, false, false, true, true));
+    /* Without a warning the preferences still apply. */
+    assert(!airy_warning_element_visible(AIRY_PROFILE_CLEAN, OSD_GOGGLE_BATTERY_VOLTAGE, true, true, false, false));
+    assert(airy_warning_element_visible(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_BATTERY_VOLTAGE, false, true, false, false));
+    assert(!airy_warning_element_visible(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_BATTERY_VOLTAGE, false, false, false, false));
+    assert(!airy_warning_element_visible(AIRY_PROFILE_CUSTOM, OSD_GOGGLE_BATTERY_VOLTAGE, false, true, false, false));
+    assert(airy_warning_element_visible(AIRY_PROFILE_CUSTOM, OSD_GOGGLE_BATTERY_VOLTAGE, true, true, false, false));
+    /* Non-warning elements are unaffected by warning flags. */
+    assert(!airy_warning_element_visible(AIRY_PROFILE_CLEAN, OSD_GOGGLE_VLQ, true, true, true, true));
+    assert(airy_warning_element_visible(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_VLQ, false, true, false, false));
+    assert(!airy_warning_element_visible(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_VLQ, false, false, false, false));
+    assert(!airy_warning_element_visible(AIRY_PROFILE_RACE, -1, true, true, true, true));
+    assert(!airy_warning_element_visible(AIRY_PROFILE_RACE, OSD_GOGGLE_NUM, true, true, true, true));
 }
 
 static void test_invalid_inputs(void) {
@@ -156,6 +197,7 @@ int main(void) {
     test_custom_is_original();
     test_critical_never_hidden_by_presets();
     test_presets();
+    test_warning_visibility();
     test_invalid_inputs();
     test_repeated_switching_is_stateless();
     test_migration_and_persistence();
