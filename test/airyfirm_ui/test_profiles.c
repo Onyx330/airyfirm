@@ -1,0 +1,166 @@
+/* AIRYFIRM V0.6: AIRY Profiles + [airy] settings persistence (host test).
+ * Uses the real minIni on a temporary setting.ini. Mock data only. */
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <minIni.h>
+
+#include "core/airy_profile.h"
+#include "core/airy_settings.h"
+#include "core/settings.h"
+
+static char ini[64];
+
+static void write_file(const char *text) {
+    FILE *f = fopen(ini, "w");
+    assert(f);
+    fputs(text, f);
+    fclose(f);
+}
+
+static void test_custom_is_original(void) {
+    for (int e = 0; e < OSD_GOGGLE_NUM; e++) {
+        assert(airy_profile_visibility(AIRY_PROFILE_CUSTOM, e, true) == AIRY_VIS_SHOW);
+        assert(airy_profile_visibility(AIRY_PROFILE_CUSTOM, e, false) == AIRY_VIS_HIDE);
+    }
+}
+
+static void test_critical_never_hidden_by_presets(void) {
+    for (int p = 0; p < AIRY_PROFILE_CUSTOM; p++)
+        for (int e = 0; e < OSD_GOGGLE_NUM; e++)
+            if (airy_profile_is_critical(e)) {
+                assert(airy_profile_visibility(p, e, false) == AIRY_VIS_SHOW);
+                assert(airy_profile_visibility(p, e, true) == AIRY_VIS_SHOW);
+            }
+    assert(airy_profile_is_critical(OSD_GOGGLE_BATTERY_LOW));
+    assert(airy_profile_is_critical(OSD_GOGGLE_VRX_TEMP));
+}
+
+static void test_presets(void) {
+    /* Freestyle: VLQ, VTX temp, voltage (+ REC); no clutter. */
+    assert(airy_profile_visibility(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_VLQ, false) == AIRY_VIS_SHOW);
+    assert(airy_profile_visibility(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_VTX_TEMP, false) == AIRY_VIS_SHOW);
+    assert(airy_profile_visibility(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_BATTERY_VOLTAGE, false) == AIRY_VIS_SHOW);
+    assert(airy_profile_visibility(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_CHANNEL, true) == AIRY_VIS_HIDE);
+    assert(airy_profile_visibility(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_ANT0, true) == AIRY_VIS_HIDE);
+    assert(airy_profile_visibility(AIRY_PROFILE_FREESTYLE, OSD_GOGGLE_CLOCK_TIME, true) == AIRY_VIS_HIDE);
+    /* Race: signal + system. */
+    const int race[] = {OSD_GOGGLE_VLQ, OSD_GOGGLE_LATENCY_LOCK, OSD_GOGGLE_VTX_TEMP,
+                        OSD_GOGGLE_BATTERY_VOLTAGE, OSD_GOGGLE_CHANNEL, OSD_GOGGLE_ANT0,
+                        OSD_GOGGLE_ANT1, OSD_GOGGLE_ANT2, OSD_GOGGLE_ANT3, OSD_GOGGLE_ANALOG_RSSI};
+    for (unsigned i = 0; i < sizeof(race) / sizeof(race[0]); i++)
+        assert(airy_profile_visibility(AIRY_PROFILE_RACE, race[i], false) == AIRY_VIS_SHOW);
+    assert(airy_profile_visibility(AIRY_PROFILE_RACE, OSD_GOGGLE_CLOCK_DATE, true) == AIRY_VIS_HIDE);
+    /* Clean: nothing optional; voltage only as its critical flash. */
+    int shown = 0;
+    for (int e = 0; e < OSD_GOGGLE_NUM; e++) {
+        airy_vis_t v = airy_profile_visibility(AIRY_PROFILE_CLEAN, e, true);
+        if (v == AIRY_VIS_SHOW && !airy_profile_is_critical(e) &&
+            e != OSD_GOGGLE_TEMP_TOP && e != OSD_GOGGLE_TEMP_LEFT && e != OSD_GOGGLE_TEMP_RIGHT)
+            shown++;
+    }
+    assert(shown == 0);
+    assert(airy_profile_visibility(AIRY_PROFILE_CLEAN, OSD_GOGGLE_BATTERY_VOLTAGE, true) == AIRY_VIS_WARN_ONLY);
+    /* Self-test temperature readouts keep the user's choice in every profile. */
+    assert(airy_profile_visibility(AIRY_PROFILE_CLEAN, OSD_GOGGLE_TEMP_TOP, true) == AIRY_VIS_SHOW);
+    assert(airy_profile_visibility(AIRY_PROFILE_RACE, OSD_GOGGLE_TEMP_TOP, false) == AIRY_VIS_HIDE);
+}
+
+static void test_invalid_inputs(void) {
+    assert(airy_profile_visibility((airy_profile_t)99, OSD_GOGGLE_VLQ, true) == AIRY_VIS_SHOW);
+    assert(airy_profile_visibility((airy_profile_t)-1, OSD_GOGGLE_VLQ, false) == AIRY_VIS_HIDE);
+    assert(airy_profile_visibility(AIRY_PROFILE_RACE, -1, true) == AIRY_VIS_HIDE);
+    assert(airy_profile_visibility(AIRY_PROFILE_RACE, OSD_GOGGLE_NUM, true) == AIRY_VIS_HIDE);
+    assert(strcmp(airy_profile_name((airy_profile_t)42), "Custom") == 0);
+    assert(strcmp(airy_profile_name(AIRY_PROFILE_FREESTYLE), "Freestyle") == 0);
+}
+
+static void test_repeated_switching_is_stateless(void) {
+    airy_vis_t first[AIRY_PROFILE_COUNT][OSD_GOGGLE_NUM];
+    for (int p = 0; p < AIRY_PROFILE_COUNT; p++)
+        for (int e = 0; e < OSD_GOGGLE_NUM; e++)
+            first[p][e] = airy_profile_visibility(p, e, e % 2);
+    for (int round = 0; round < 1000; round++) {
+        int p = (round * 7) % AIRY_PROFILE_COUNT;
+        for (int e = 0; e < OSD_GOGGLE_NUM; e++)
+            assert(airy_profile_visibility(p, e, e % 2) == first[p][e]);
+    }
+}
+
+static void test_migration_and_persistence(void) {
+    /* An original Ripples setting.ini: no [airy] section. */
+    write_file("[osd]\nembedded_mode=1\nelement_vlq_show=false\n[record]\nosd=1\n");
+    airy_setting_t s;
+    airy_settings_load(&s, ini);
+    assert(s.profile == AIRY_PROFILE_CUSTOM); /* original behaviour */
+    assert(s.theme == AIRY_THEME_PURPLE);
+    assert(!s.diag_enabled);
+    assert(s.diag_level == AIRY_DIAG_COMPACT);
+    assert(s.diag_pos == AIRY_DIAG_POS_TOP_RIGHT);
+
+    /* Round trip. */
+    assert(airy_settings_put_profile(&s, AIRY_PROFILE_RACE, ini));
+    assert(airy_settings_put_theme(&s, AIRY_THEME_WHITE, ini));
+    assert(airy_settings_put_diag_enabled(&s, true, ini));
+    assert(airy_settings_put_diag_level(&s, AIRY_DIAG_ADVANCED, ini));
+    assert(airy_settings_put_diag_pos(&s, AIRY_DIAG_POS_BOTTOM_LEFT, ini));
+    airy_setting_t r;
+    airy_settings_load(&r, ini); /* "restart" */
+    assert(r.profile == AIRY_PROFILE_RACE && r.theme == AIRY_THEME_WHITE && r.diag_enabled &&
+           r.diag_level == AIRY_DIAG_ADVANCED && r.diag_pos == AIRY_DIAG_POS_BOTTOM_LEFT);
+
+    /* Unrelated settings untouched. */
+    assert(ini_getl("osd", "embedded_mode", -1, ini) == 1);
+    char buf[16];
+    ini_gets("osd", "element_vlq_show", "", buf, sizeof(buf), ini);
+    assert(strcmp(buf, "false") == 0);
+    assert(ini_getl("record", "osd", -1, ini) == 1);
+
+    /* Independence: a theme change must not reset diagnostics/profile. */
+    assert(airy_settings_put_theme(&r, AIRY_THEME_RED, ini));
+    airy_settings_load(&s, ini);
+    assert(s.diag_pos == AIRY_DIAG_POS_BOTTOM_LEFT && s.diag_enabled && s.profile == AIRY_PROFILE_RACE);
+    /* A profile change must not toggle Live Diagnostics. */
+    assert(airy_settings_put_profile(&s, AIRY_PROFILE_CLEAN, ini));
+    airy_settings_load(&r, ini);
+    assert(r.diag_enabled && r.diag_level == AIRY_DIAG_ADVANCED);
+}
+
+static void test_invalid_stored_values(void) {
+    write_file("[airy]\nprofile=7\ntheme=-3\ndiag=5\ndiag_level=9\ndiag_pos=4\n[osd]\norbit=2\n");
+    airy_setting_t s;
+    airy_settings_load(&s, ini);
+    assert(s.profile == AIRY_PROFILE_CUSTOM);
+    assert(s.theme == AIRY_DEFAULT_THEME);
+    assert(!s.diag_enabled); /* only an explicit 1 enables */
+    assert(s.diag_level == AIRY_DIAG_COMPACT);
+    assert(s.diag_pos == AIRY_DIAG_POS_TOP_RIGHT);
+    /* One bad key does not disturb a good one. */
+    write_file("[airy]\nprofile=garbage\ntheme=4\n");
+    airy_settings_load(&s, ini);
+    assert(s.theme == AIRY_THEME_RED);
+    assert(s.profile == AIRY_PROFILE_FREESTYLE || s.profile == AIRY_PROFILE_CUSTOM);
+    /* Missing file: defaults, no crash. */
+    unlink(ini);
+    airy_settings_load(&s, ini);
+    assert(s.profile == AIRY_PROFILE_CUSTOM && !s.diag_enabled);
+    airy_settings_load(&s, NULL);
+    assert(s.theme == AIRY_DEFAULT_THEME);
+}
+
+int main(void) {
+    snprintf(ini, sizeof(ini), "/tmp/airy_test_%d.ini", (int)getpid());
+    test_custom_is_original();
+    test_critical_never_hidden_by_presets();
+    test_presets();
+    test_invalid_inputs();
+    test_repeated_switching_is_stateless();
+    test_migration_and_persistence();
+    test_invalid_stored_values();
+    unlink(ini);
+    puts("test_profiles: all checks passed");
+    return 0;
+}
