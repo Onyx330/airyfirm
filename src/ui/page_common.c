@@ -85,9 +85,9 @@ lv_obj_t *create_msgbox_item(const char *title, const char *message) {
     lv_obj_set_width(msgbox, UI_PAGE_MSG_BOX_SIZE);
     lv_obj_center(msgbox);
 
-    lv_obj_set_style_bg_color(msgbox, lv_color_make(19, 19, 19), 0);
+    lv_obj_set_style_bg_color(msgbox, UI_THEME_ROOT_BG, 0);
 
-    lv_obj_set_style_text_color(lv_msgbox_get_title(msgbox), lv_color_make(0, 255, 0), 0);
+    lv_obj_set_style_text_color(lv_msgbox_get_title(msgbox), UI_THEME_ACTIVE, 0);
     lv_obj_set_style_text_color(lv_msgbox_get_text(msgbox), lv_color_hex(TEXT_COLOR_DEFAULT), 0);
 
     lv_obj_set_style_border_width(msgbox, 3, 0);
@@ -262,7 +262,7 @@ void create_btn_item(lv_obj_t *parent, const char *name, int col, int row) {
 
     lv_obj_set_style_text_font(btn, UI_PAGE_TEXT_FONT, 0);
     lv_obj_set_style_text_align(btn, LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_set_style_bg_color(btn, lv_color_make(19, 19, 19), 0);
+    lv_obj_set_style_bg_color(btn, UI_THEME_ROOT_BG, 0);
     lv_obj_set_style_bg_color(btn, lv_color_hex(TEXT_COLOR_DISABLE), STATE_DISABLED);
     lv_obj_set_style_bg_opa(btn, 0x0, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
@@ -282,9 +282,10 @@ lv_obj_t *create_dropdown_item(lv_obj_t *parent, const char *options, int col, i
     lv_obj_set_size(obj, width, height);
     lv_obj_set_style_text_color(obj, lv_color_hex(TEXT_COLOR_DISABLE), STATE_DISABLED);
 #ifdef HDZBOXPRO
-    lv_obj_set_style_bg_color(obj, lv_color_hex(0x606060), 0); // bg color
+    lv_obj_set_style_bg_color(obj, UI_THEME_BTN, 0); // bg color
+    lv_obj_set_style_text_color(obj, lv_color_hex(TEXT_COLOR_DEFAULT), 0); // AIRYFIRM: readable on themed bg
     // lv_obj_set_style_border_width(obj, 2, 0);
-    lv_obj_set_style_border_color(obj, lv_color_hex(0x606060), 0);
+    lv_obj_set_style_border_color(obj, UI_THEME_BTN, 0);
 #endif
     lv_obj_set_grid_cell(obj, column_align, col, col_span, LV_GRID_ALIGN_CENTER, row, 1);
 
@@ -309,6 +310,9 @@ static void create_btn_with_arrow(lv_obj_t *parent, btn_with_arr_t *btn_a, const
 
     btn_a->arrow = lv_img_create(btn_a->container);
     lv_img_set_src(btn_a->arrow, &img_arrow1);
+    // AIRYFIRM: selection arrow follows the theme text colour (readable on White).
+    lv_obj_set_style_img_recolor(btn_a->arrow, lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+    lv_obj_set_style_img_recolor_opa(btn_a->arrow, LV_OPA_COVER, 0);
     lv_obj_add_flag(btn_a->arrow, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_grid_cell(btn_a->arrow, LV_GRID_ALIGN_END, 0, 1,
                          LV_GRID_ALIGN_CENTER, 0, 1);
@@ -319,7 +323,7 @@ static void create_btn_with_arrow(lv_obj_t *parent, btn_with_arr_t *btn_a, const
     lv_obj_set_style_text_align(btn_a->label, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_font(btn_a->btn, UI_PAGE_TEXT_FONT, 0);
     lv_obj_set_style_text_align(btn_a->btn, LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_set_style_bg_color(btn_a->btn, lv_color_make(19, 19, 19), 0);
+    lv_obj_set_style_bg_color(btn_a->btn, UI_THEME_ROOT_BG, 0);
     lv_obj_set_style_bg_opa(btn_a->btn, 0x0, 0);
     lv_obj_set_style_shadow_width(btn_a->btn, 0, 0);
     lv_obj_set_style_pad_top(btn_a->btn, UI_PAGE_TEXT_PAD, 0);
@@ -381,6 +385,9 @@ static void create_btn_with_arrow_compact(lv_obj_t *parent, btn_with_arr_t *btn_
 
     btn_a->arrow = lv_img_create(btn_a->container);
     lv_img_set_src(btn_a->arrow, &img_arrow1);
+    // AIRYFIRM: selection arrow follows the theme text colour (readable on White).
+    lv_obj_set_style_img_recolor(btn_a->arrow, lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+    lv_obj_set_style_img_recolor_opa(btn_a->arrow, LV_OPA_COVER, 0);
     lv_img_set_zoom(btn_a->arrow, zoom_factor);
 
     lv_obj_set_style_pad_top(btn_a->arrow, 0, 0);
@@ -396,7 +403,7 @@ static void create_btn_with_arrow_compact(lv_obj_t *parent, btn_with_arr_t *btn_
     lv_obj_set_style_text_align(btn_a->label, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_font(btn_a->btn, font, 0);
     lv_obj_set_style_text_align(btn_a->btn, LV_TEXT_ALIGN_LEFT, 0);
-    lv_obj_set_style_bg_color(btn_a->btn, lv_color_make(19, 19, 19), 0);
+    lv_obj_set_style_bg_color(btn_a->btn, UI_THEME_ROOT_BG, 0);
     lv_obj_set_style_bg_opa(btn_a->btn, 0x0, 0);
     lv_obj_set_style_shadow_width(btn_a->btn, 0, 0);
     lv_obj_set_style_text_color(btn_a->label, lv_color_hex(TEXT_COLOR_DISABLE), STATE_DISABLED);

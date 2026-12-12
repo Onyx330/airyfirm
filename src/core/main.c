@@ -29,6 +29,7 @@ SDL_mutex *global_sdl_mutex;
 #include "core/scan_core.h"
 #include "core/self_test.h"
 #include "core/settings.h"
+#include "ui/airy_theme_apply.h"
 #include "core/sleep_mode.h"
 #include "core/thread.h"
 #include "platform/paths.h"
@@ -294,6 +295,8 @@ int main(int argc, char *argv[]) {
     osd_init();
     ims_init();
     ui_osd_element_pos_init();
+    // AIRYFIRM: recolour objects created with original literal colours.
+    airy_theme_apply(g_setting.airy.theme);
 
     // 6. Enable functionality
     if (g_setting.ht.enable) {

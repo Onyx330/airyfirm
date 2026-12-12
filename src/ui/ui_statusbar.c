@@ -10,6 +10,7 @@
 #include "core/scan_core.h"
 #include "driver/beep.h"
 #include "lang/language.h"
+#include "ui/airy_theme.h"
 #include "ui/page_common.h"
 #include "ui/page_playback.h"
 #include "ui/page_storage.h"
@@ -46,6 +47,8 @@ enum STATUS_BOXLITE {
 static lv_obj_t *label[STS_GOGGLE_TOTAL];
 static lv_obj_t *img_sdc;
 static lv_obj_t *img_battery;
+static lv_obj_t *statusbar_cont; // AIRYFIRM: themed separately (see airy_theme_bar_hex)
+#define STATUSBAR_TEXT_COLOR lv_color_hex(airy_theme_bar_hex(airy_theme_current(), true))
 static bool source_detecting = false;
 
 // Formats the "RF: ..." source text for the current source/channel. Shared by
@@ -116,12 +119,13 @@ int statusbar_init(void) {
 
     /*Create a container with grid*/
     lv_obj_t *cont = lv_obj_create(lv_scr_act());
+    statusbar_cont = cont;
     lv_obj_set_size(cont, DRAW_HOR_RES_FHD, img_logo.header.h);
     lv_obj_set_pos(cont, 0, 0);
     lv_obj_set_layout(cont, LV_LAYOUT_GRID);
     lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_set_style_bg_color(cont, lv_color_make(19, 19, 19), 0);
+    lv_obj_set_style_bg_color(cont, lv_color_hex(airy_theme_bar_hex(airy_theme_current(), false)), 0);
     lv_obj_set_style_border_width(cont, 0, 0);
     lv_obj_set_style_radius(cont, 0, 0);
     lv_obj_set_style_pad_row(cont, 0, 0);
@@ -171,7 +175,7 @@ int statusbar_init(void) {
         label[i] = lv_label_create(cont);
         lv_obj_set_width(label[i], UI_STATUS_BAR_LABEL_WIDTH()); /*Set smaller width to make the lines wrap*/
         lv_obj_set_style_text_align(label[i], LV_TEXT_ALIGN_LEFT, 0);
-        lv_obj_set_style_text_color(label[i], lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+        lv_obj_set_style_text_color(label[i], STATUSBAR_TEXT_COLOR, 0);
         lv_obj_set_style_text_font(label[i], UI_MENU_ENTRY_FONT, 0);
 
         if (i == STS_SDCARD) {
@@ -237,7 +241,7 @@ void statubar_update(void) {
                     beep();
                     beep_gap = 0;
                 }
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+                lv_obj_set_style_text_color(label[STS_BATT], STATUSBAR_TEXT_COLOR, 0);
             }
             break;
 
@@ -245,7 +249,7 @@ void statubar_update(void) {
             if (low)
                 lv_obj_set_style_text_color(label[STS_BATT], lv_color_make(255, 0, 0), 0);
             else
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+                lv_obj_set_style_text_color(label[STS_BATT], STATUSBAR_TEXT_COLOR, 0);
             break;
 
         case SETTING_POWER_WARNING_TYPE_BOTH:
@@ -256,7 +260,7 @@ void statubar_update(void) {
                 }
                 lv_obj_set_style_text_color(label[STS_BATT], lv_color_make(255, 0, 0), 0);
             } else
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+                lv_obj_set_style_text_color(label[STS_BATT], STATUSBAR_TEXT_COLOR, 0);
             break;
         case SETTING_POWER_WARNING_TYPE_GRADUAL: {
             const battery_warn_level_t lvl = battery_warn_level();
@@ -284,7 +288,7 @@ void statubar_update(void) {
             else if (lvl == BATTERY_WARN_CRITICAL)
                 lv_obj_set_style_text_color(label[STS_BATT], lv_color_make(220, 0, 0), 0); // dark red
             else
-                lv_obj_set_style_text_color(label[STS_BATT], lv_color_hex(TEXT_COLOR_DEFAULT), 0);
+                lv_obj_set_style_text_color(label[STS_BATT], STATUSBAR_TEXT_COLOR, 0);
 
             // critical also blinks the voltage text, in sync with the icon
             if (lvl == BATTERY_WARN_CRITICAL && blink_off)
@@ -398,5 +402,24 @@ void statubar_update(void) {
 
         page_wifi_get_statusbar_text(buf, sizeof(buf));
         lv_label_set_text(label[STS_WIFI], buf);
+    }
+}
+
+// AIRYFIRM: AIRY Theme support for the status bar.
+bool statusbar_is_container(const lv_obj_t *obj) {
+    return obj != NULL && obj == statusbar_cont;
+}
+
+void statusbar_apply_theme(uint32_t old_fg) {
+    if (!statusbar_cont)
+        return;
+    lv_obj_set_style_bg_color(statusbar_cont, lv_color_hex(airy_theme_bar_hex(airy_theme_current(), false)), 0);
+    for (int i = 0; i < STS_TOTAL; ++i) {
+        if (!label[i])
+            continue;
+        // Leave warning colours (battery red/amber/orange) untouched.
+        uint32_t cur = lv_color_to32(lv_obj_get_style_text_color(label[i], 0)) & 0xffffff;
+        if (cur == old_fg)
+            lv_obj_set_style_text_color(label[i], STATUSBAR_TEXT_COLOR, 0);
     }
 }

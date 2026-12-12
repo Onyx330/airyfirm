@@ -1,5 +1,8 @@
 #include "ui/ui_style.h"
 #include "../conf/ui.h"
+#include "core/settings.h"
+#include "ui/airy_theme.h"
+#include "ui/airy_theme_apply.h"
 
 const lv_style_prop_t props[] = {LV_STYLE_BG_COLOR, 0};
 lv_style_transition_dsc_t transition_dsc;
@@ -171,6 +174,10 @@ int style_init(void) {
     lv_style_reset(&style_keyboard[KB_STYLE_CURSOR]);
     lv_style_init(&style_keyboard[KB_STYLE_CURSOR]);
     lv_style_set_border_color(&style_keyboard[KB_STYLE_CURSOR], lv_color_hex(TEXT_COLOR_DEFAULT));
+
+    // AIRYFIRM: overwrite the menu colours with the persisted AIRY Theme.
+    airy_theme_set_current(g_setting.airy.theme);
+    airy_theme_apply_styles();
 
     return 0;
 }
