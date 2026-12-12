@@ -4,6 +4,7 @@
 extern "C" {
 #endif
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define SD_HMAX    30
@@ -71,6 +72,9 @@ typedef struct {
 
 // One coherent configuration packet. Keep the snapshot across blocking work.
 camera_video_t camera_video_snapshot(void);
+// True once a VTX configuration packet has been parsed. Until then the
+// snapshot holds a compile-time default, not a reported mode.
+bool camera_video_is_reported(void);
 #define CAM_MODE (camera_video_snapshot().mode)
 #define cam_4_3 (camera_video_snapshot().is_43)
 

@@ -34,6 +34,12 @@ static video_resolution_t detected_mode = VR_1080P30;
 static atomic_uint camera_video = VR_1080P30;
 #endif
 
+static atomic_bool camera_video_reported = false;
+
+bool camera_video_is_reported(void) {
+    return atomic_load(&camera_video_reported);
+}
+
 camera_video_t camera_video_snapshot(void) {
     unsigned int value = atomic_load(&camera_video);
     return (camera_video_t){.mode = value & 0xff, .is_43 = (value >> 8) & 1};
@@ -367,6 +373,7 @@ void parser_config(uint8_t *rx_buf) {
     vtxCamRatioDetect(rx_buf[12]);
     // Publish together, after parsing; readers never block UART/font processing.
     atomic_store(&camera_video, (unsigned int)detected_mode | (detected_is_43 << 8));
+    atomic_store(&camera_video_reported, true);
 }
 
 /*

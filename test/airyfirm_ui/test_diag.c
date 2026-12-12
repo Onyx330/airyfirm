@@ -30,6 +30,7 @@ static void mock_hdzero(airy_diag_snapshot_t *s) {
     strcpy(s->channel, "R1");
     s->bw_narrow = 0;
     s->cam_mode = 3; /* VR_540P90 */
+    s->cam_reported = true;
     s->goggle_temp_decic = 415;
     s->fan_level = 3;
     s->input_mv = 16240;
@@ -111,6 +112,52 @@ static void test_missing_and_invalid(void) {
     s.goggle_temp_decic = 9999; /* implausible sensor value */
     airy_diag_format(&s, AIRY_DIAG_STANDARD, t, sizeof(t));
     assert(strstr(t, "GOGGLE N/A"));
+}
+
+/* AIRYFIRM V0.6.1 regressions: AF-03 (NCT75 read error shown as 0.1C, sign
+ * lost) and AF-08 (compile-time video default labelled "VTX reported"). */
+static void test_sensor_and_video_validation(void) {
+    airy_diag_snapshot_t s;
+    char t[512];
+    /* The driver's read-error result is not a temperature. */
+    assert(airy_diag_goggle_temp(AIRY_DIAG_SENSOR_READ_ERROR) == AIRY_DIAG_TEMP_UNKNOWN);
+    assert(airy_diag_goggle_temp(-1) == AIRY_DIAG_TEMP_UNKNOWN);
+    assert(airy_diag_goggle_temp(-401) == AIRY_DIAG_TEMP_UNKNOWN);
+    assert(airy_diag_goggle_temp(1501) == AIRY_DIAG_TEMP_UNKNOWN);
+    assert(airy_diag_goggle_temp(0) == 0);
+    assert(airy_diag_goggle_temp(415) == 415);
+    assert(airy_diag_goggle_temp(-5) == -5);
+    mock_hdzero(&s);
+    s.goggle_temp_decic = airy_diag_goggle_temp(-1); /* exactly the V0.6 emulator case */
+    airy_diag_format(&s, AIRY_DIAG_STANDARD, t, sizeof(t));
+    assert(strstr(t, "GOGGLE N/A"));
+    assert(!strstr(t, "0.1C"));
+    /* Negative readings keep their sign (V0.6: -0.5 C printed as "0.5C"). */
+    s.goggle_temp_decic = -5;
+    airy_diag_format(&s, AIRY_DIAG_STANDARD, t, sizeof(t));
+    assert(strstr(t, "GOGGLE -0.5C"));
+    s.goggle_temp_decic = -123;
+    airy_diag_format(&s, AIRY_DIAG_STANDARD, t, sizeof(t));
+    assert(strstr(t, "GOGGLE -12.3C"));
+    s.goggle_temp_decic = 7;
+    airy_diag_format(&s, AIRY_DIAG_STANDARD, t, sizeof(t));
+    assert(strstr(t, "GOGGLE 0.7C"));
+    /* Video: no configuration packet yet -> N/A, never the default mode. */
+    mock_hdzero(&s);
+    s.cam_reported = false;
+    s.cam_mode = 7; /* VR_1080P30, the emulator default */
+    airy_diag_format(&s, AIRY_DIAG_ADVANCED, t, sizeof(t));
+    assert(strstr(t, "VIDEO N/A"));
+    assert(!strstr(t, "VTX reported"));
+    /* Reported, but the link is gone -> N/A. */
+    s.cam_reported = true;
+    s.rx_valid[0] = s.rx_valid[1] = false;
+    airy_diag_format(&s, AIRY_DIAG_ADVANCED, t, sizeof(t));
+    assert(strstr(t, "VIDEO N/A"));
+    /* Reported over a live link -> shown. */
+    s.rx_valid[0] = true;
+    airy_diag_format(&s, AIRY_DIAG_ADVANCED, t, sizeof(t));
+    assert(strstr(t, "VIDEO 1080p30 (VTX reported)"));
 }
 
 static void test_analog_and_other_sources(void) {
@@ -206,6 +253,7 @@ static void test_refresh_gate(void) {
 int main(void) {
     test_levels();
     test_missing_and_invalid();
+    test_sensor_and_video_validation();
     test_analog_and_other_sources();
     test_buffer_safety();
     test_origin();

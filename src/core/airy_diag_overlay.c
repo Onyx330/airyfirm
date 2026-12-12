@@ -17,6 +17,9 @@
 #include "ui/page_common.h"
 #include "util/sdcard.h"
 
+_Static_assert(NCT_TEMP_READ_ERROR == AIRY_DIAG_SENSOR_READ_ERROR,
+               "airy_diag must recognise the NCT75 read-error result");
+
 typedef struct {
     lv_obj_t *label;
     int w, h;
@@ -102,6 +105,7 @@ static void take_snapshot(airy_diag_snapshot_t *s) {
         const camera_video_t cam = camera_video_snapshot();
         s->cam_mode = cam.mode;
         s->cam_43 = cam.is_43;
+        s->cam_reported = camera_video_is_reported();
     }
 #if defined(HDZBOXPRO) || defined(HDZGOGGLE2)
     else if (s->source == AIRY_SRC_ANALOG) {
@@ -114,7 +118,7 @@ static void take_snapshot(airy_diag_snapshot_t *s) {
         }
     }
 #endif
-    s->goggle_temp_decic = g_temperature.top;
+    s->goggle_temp_decic = airy_diag_goggle_temp(g_temperature.top);
     s->overheat = g_temperature.is_overheat;
     s->fan_level = fan_speed.top;
     s->input_mv = battery_get_millivolts(false);

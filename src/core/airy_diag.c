@@ -79,14 +79,24 @@ static void fmt_vtx_temp(const airy_diag_snapshot_t *s, char *b, size_t n) {
     }
 }
 
+int airy_diag_goggle_temp(int raw) {
+    /* V0.6 printed the driver's -1 error result as "GOGGLE 0.1C" (AF-03). */
+    if (raw == AIRY_DIAG_SENSOR_READ_ERROR || raw < -400 || raw > 1500)
+        return AIRY_DIAG_TEMP_UNKNOWN;
+    return raw;
+}
+
 static void fmt_temp(const airy_diag_snapshot_t *s, char *b, size_t n) {
-    if (s->goggle_temp_decic == AIRY_DIAG_TEMP_UNKNOWN ||
-        s->goggle_temp_decic < -400 || s->goggle_temp_decic > 1500)
+    const int t = s->goggle_temp_decic;
+    if (t == AIRY_DIAG_TEMP_UNKNOWN || t < -400 || t > 1500) {
         snprintf(b, n, "GOGGLE N/A");
-    else
-        snprintf(b, n, "GOGGLE %d.%dC%s", s->goggle_temp_decic / 10,
-                 (s->goggle_temp_decic < 0 ? -s->goggle_temp_decic : s->goggle_temp_decic) % 10,
-                 s->overheat ? " HOT" : "");
+        return;
+    }
+    /* Format the magnitude and the sign separately: t / 10 truncates toward
+     * zero, which dropped the sign for -0.9 .. -0.1 C. */
+    const int mag = t < 0 ? -t : t;
+    snprintf(b, n, "GOGGLE %s%d.%dC%s", t < 0 ? "-" : "", mag / 10, mag % 10,
+             s->overheat ? " HOT" : "");
 }
 
 static void fmt_input(const airy_diag_snapshot_t *s, char *b, size_t n) {
@@ -161,8 +171,14 @@ int airy_diag_format(const airy_diag_snapshot_t *s, airy_diag_level_t level,
     if (hdz) {
         line(&w, "RX0 %s RX1 %s | STAT 0x%02X", s->rx_valid[0] ? "OK" : "--",
              s->rx_valid[1] ? "OK" : "--", s->rx_stat);
-        line(&w, "VIDEO %s%s (VTX reported)", airy_diag_video_mode_name(s->cam_mode),
-             s->cam_mode >= 0 && s->cam_43 ? " 4:3" : "");
+        /* Only a mode the VTX actually reported over a live link; before the
+         * first configuration packet camera_video holds a compile-time
+         * default, which V0.6 labelled "(VTX reported)" (AF-08). */
+        const char *mode = airy_diag_video_mode_name(s->cam_mode);
+        if (!s->cam_reported || !hdzero_link(s) || mode[0] == 'N')
+            line(&w, "VIDEO N/A");
+        else
+            line(&w, "VIDEO %s%s (VTX reported)", mode, s->cam_43 ? " 4:3" : "");
         snprintf(d, sizeof(d), "%s", (s->vtx_temp_raw & 0x80) ? "valid" : "n/a");
         line(&w, "VTX TEMP RAW 0x%02X (%s)", s->vtx_temp_raw, d);
     }

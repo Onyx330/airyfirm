@@ -22,7 +22,7 @@ int nct_read_temperature(nct_type_t type) {
     int i;
 
     if (getHwRevision() == HW_REV_UNKNOWN) {
-        return -1;
+        return NCT_TEMP_READ_ERROR;
     }
 
     int dev_id = type + (getHwRevision() == HW_REV_1 ? 1 : 0);
@@ -36,13 +36,13 @@ int nct_read_temperature(nct_type_t type) {
             LOGI("nct_read_temperature: [%s] side error.", sName[type]);
             bFirst = false;
         }
-        return -1;
+        return NCT_TEMP_READ_ERROR;
     }
 
     if (fgets(buf, 60, fp) != NULL)
         i = atoi(buf);
     else
-        i = -1;
+        i = NCT_TEMP_READ_ERROR;
     fclose(fp);
     return i;
 }

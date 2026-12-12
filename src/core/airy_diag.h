@@ -44,12 +44,14 @@ typedef struct {
     int bw_narrow;        /* 1 narrow, 0 wide, -1 unknown */
     int cam_mode;         /* video_resolution_t, -1 unknown */
     bool cam_43;
+    bool cam_reported;    /* a VTX configuration packet has been parsed */
 
     /* analog */
     int analog_rssi_mv; /* -1 unknown */
 
     /* goggle */
-    int goggle_temp_decic; /* 0.1 C from the NCT75 sensor, INT32_MIN unknown */
+    int goggle_temp_decic; /* 0.1 C from the NCT75 sensor, INT32_MIN unknown;
+                            * set it through airy_diag_goggle_temp() */
     bool overheat;
     int fan_level; /* commanded level, -1 unknown */
     int input_mv;  /* -1 unknown */
@@ -63,6 +65,15 @@ typedef struct {
 } airy_diag_snapshot_t;
 
 #define AIRY_DIAG_TEMP_UNKNOWN (-2147483647 - 1)
+
+/* The NCT75 driver's read-error result (NCT_TEMP_READ_ERROR in
+ * driver/nct75.h); asserted equal where both headers are visible. */
+#define AIRY_DIAG_SENSOR_READ_ERROR (-1)
+
+/* Maps a raw nct_read_temperature() value (0.1 C) to goggle_temp_decic:
+ * the driver's read-error result and implausible values become
+ * AIRY_DIAG_TEMP_UNKNOWN, which is printed as "GOGGLE N/A". */
+int airy_diag_goggle_temp(int raw);
 
 void airy_diag_snapshot_init(airy_diag_snapshot_t *s);
 
