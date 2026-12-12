@@ -1364,9 +1364,9 @@ int load_fc_osd_font_bmp(const char *file, uint8_t fhd) {
             for (y = 0; y < osd_height; y++) {
                 for (x = 0; x < osd_width; x++) {
                     if (fhd)
-                        osdFont_fhd[OSD_VNUM - v - 1][h][osd_height - y - 1][x] = (0xff << 24) + ((pb[addr + x * 3] & 0xff)) + ((pb[addr + x * 3 + 1] & 0xff) << 8) + ((pb[addr + x * 3 + 2] & 0xff) << 16);
+                        osdFont_fhd[OSD_VNUM - v - 1][h][osd_height - y - 1][x] = (0xffu << 24) + ((pb[addr + x * 3] & 0xff)) + ((pb[addr + x * 3 + 1] & 0xff) << 8) + ((pb[addr + x * 3 + 2] & 0xff) << 16);
                     else
-                        osdFont_hd[OSD_VNUM - v - 1][h][osd_height - y - 1][x] = (0xff << 24) + ((pb[addr + x * 3] & 0xff)) + ((pb[addr + x * 3 + 1] & 0xff) << 8) + ((pb[addr + x * 3 + 2] & 0xff) << 16);
+                        osdFont_hd[OSD_VNUM - v - 1][h][osd_height - y - 1][x] = (0xffu << 24) + ((pb[addr + x * 3] & 0xff)) + ((pb[addr + x * 3 + 1] & 0xff) << 8) + ((pb[addr + x * 3 + 2] & 0xff) << 16);
                 }
                 addr += line_size;
             }

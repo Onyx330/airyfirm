@@ -620,7 +620,15 @@ void msp_cancel_await() {
 
 void msp_send_packet(uint16_t function, mspPacketType_e type, uint16_t payload_size, uint8_t *payload) {
     uint8_t buffer[16] = {'$', 'X', type, 0x00, function & 0xFF, function >> 8, payload_size & 0xFF, payload_size >> 8};
-    memcpy(buffer + 8, payload, payload_size);
+    // Upstream fix (found by AIRYFIRM V0.6 UBSan testing): memcpy() with a
+    // NULL source is undefined even for zero bytes, and nothing bounded
+    // payload_size to the 16-byte frame (8 header + payload + 1 CRC).
+    if (payload_size > sizeof(buffer) - 9 || (payload_size && !payload)) {
+        LOGE("msp_send_packet: invalid payload (%u bytes)", (unsigned)payload_size);
+        return;
+    }
+    if (payload_size)
+        memcpy(buffer + 8, payload, payload_size);
     uint8_t crc = 0;
     while (!sem_trywait(&response_semaphore))
         ;
