@@ -183,7 +183,33 @@ static void test_invalid_stored_values(void) {
     write_file("[airy]\nprofile=garbage\ntheme=4\n");
     airy_settings_load(&s, ini);
     assert(s.theme == AIRY_THEME_RED);
-    assert(s.profile == AIRY_PROFILE_FREESTYLE || s.profile == AIRY_PROFILE_CUSTOM);
+    assert(s.profile == AIRY_PROFILE_CUSTOM); /* V0.6.1: default, not Freestyle */
+    /* AIRYFIRM V0.6.1 regression (AF-07): partial numbers selected another
+     * preset in V0.6 ("abc" -> Freestyle, "2abc" -> Clean, "0x3" -> White). */
+    const char *bad[] = {"abc", "2abc", "1.5", "0x3", "+", "-", " ", "1 2", "99999999999999999999"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        char text[160];
+        snprintf(text, sizeof(text),
+                 "[airy]\nprofile=%s\ntheme=%s\ndiag=%s\ndiag_level=%s\ndiag_pos=%s\n",
+                 bad[i], bad[i], bad[i], bad[i], bad[i]);
+        write_file(text);
+        airy_settings_load(&s, ini);
+        assert(s.profile == AIRY_PROFILE_CUSTOM);
+        assert(s.theme == AIRY_DEFAULT_THEME);
+        assert(!s.diag_enabled);
+        assert(s.diag_level == AIRY_DIAG_COMPACT);
+        assert(s.diag_pos == AIRY_DIAG_POS_TOP_RIGHT);
+    }
+    /* Whole numbers, with surrounding spaces, still load. */
+    write_file("[airy]\nprofile= 1 \ntheme=3\ndiag=1\ndiag_level=2\ndiag_pos=-0\n");
+    airy_settings_load(&s, ini);
+    assert(s.profile == AIRY_PROFILE_RACE && s.theme == AIRY_THEME_WHITE && s.diag_enabled);
+    assert(s.diag_level == AIRY_DIAG_ADVANCED && s.diag_pos == AIRY_DIAG_POS_TOP_LEFT);
+    long v;
+    assert(airy_parse_long_strict("42", &v) && v == 42);
+    assert(airy_parse_long_strict(" -7 ", &v) && v == -7);
+    assert(!airy_parse_long_strict("7x", &v) && !airy_parse_long_strict("", &v));
+    assert(!airy_parse_long_strict(NULL, &v));
     /* Missing file: defaults, no crash. */
     unlink(ini);
     airy_settings_load(&s, ini);

@@ -62,6 +62,9 @@ extern const airy_setting_t g_airy_setting_defaults;
 airy_profile_t airy_profile_from_long(long v);
 airy_theme_t airy_theme_from_long(long v);
 airy_diag_level_t airy_diag_level_from_long(long v);
+/* Whole-string decimal parse (surrounding spaces allowed). False for empty
+ * text, trailing characters, hexadecimal or out-of-range numbers. */
+bool airy_parse_long_strict(const char *text, long *out);
 airy_diag_pos_t airy_diag_pos_from_long(long v);
 
 /* Load from / save to an ini file. A file without an [airy] section (an

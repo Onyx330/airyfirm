@@ -1,5 +1,9 @@
 #include "core/airy_settings.h"
 
+#include <ctype.h>
+#include <errno.h>
+#include <stdlib.h>
+
 #include <minIni.h>
 
 const airy_setting_t g_airy_setting_defaults = {
@@ -26,18 +30,50 @@ airy_diag_pos_t airy_diag_pos_from_long(long v) {
     return (v >= 0 && v < AIRY_DIAG_POS_COUNT) ? (airy_diag_pos_t)v : g_airy_setting_defaults.diag_pos;
 }
 
+bool airy_parse_long_strict(const char *text, long *out) {
+    if (!text || !out)
+        return false;
+    while (isspace((unsigned char)*text))
+        text++;
+    if (*text == '\0')
+        return false;
+    errno = 0;
+    char *end = NULL;
+    long v = strtol(text, &end, 10);
+    if (end == text || errno == ERANGE)
+        return false;
+    while (isspace((unsigned char)*end))
+        end++;
+    if (*end != '\0')
+        return false; /* trailing junk: "2abc", "0x3", "1.5" */
+    *out = v;
+    return true;
+}
+
+/* AIRYFIRM V0.6.1 (AF-07): minIni's ini_getl() is strtol() without an end
+ * check, so "abc" read as 0 (Freestyle) and "2abc" as 2 (Clean): a damaged
+ * file silently selected another preset. Only a whole decimal number is a
+ * value; anything else is "missing" and the caller's default applies. */
+static long get_strict(const char *key, long def, const char *ini_file) {
+    char buf[32];
+    if (ini_gets(AIRY_INI_SECTION, key, "", buf, sizeof(buf), ini_file) <= 0)
+        return def;
+    long v;
+    return airy_parse_long_strict(buf, &v) ? v : def;
+}
+
 void airy_settings_load(airy_setting_t *s, const char *ini_file) {
     if (!s)
         return;
     *s = g_airy_setting_defaults;
     if (!ini_file)
         return;
-    s->profile = airy_profile_from_long(ini_getl(AIRY_INI_SECTION, "profile", g_airy_setting_defaults.profile, ini_file));
-    s->theme = airy_theme_from_long(ini_getl(AIRY_INI_SECTION, "theme", g_airy_setting_defaults.theme, ini_file));
-    long diag = ini_getl(AIRY_INI_SECTION, "diag", 0, ini_file);
+    s->profile = airy_profile_from_long(get_strict("profile", g_airy_setting_defaults.profile, ini_file));
+    s->theme = airy_theme_from_long(get_strict("theme", g_airy_setting_defaults.theme, ini_file));
+    long diag = get_strict("diag", 0, ini_file);
     s->diag_enabled = (diag == 1); /* anything but an explicit 1 keeps it Off */
-    s->diag_level = airy_diag_level_from_long(ini_getl(AIRY_INI_SECTION, "diag_level", g_airy_setting_defaults.diag_level, ini_file));
-    s->diag_pos = airy_diag_pos_from_long(ini_getl(AIRY_INI_SECTION, "diag_pos", g_airy_setting_defaults.diag_pos, ini_file));
+    s->diag_level = airy_diag_level_from_long(get_strict("diag_level", g_airy_setting_defaults.diag_level, ini_file));
+    s->diag_pos = airy_diag_pos_from_long(get_strict("diag_pos", g_airy_setting_defaults.diag_pos, ini_file));
 }
 
 static int put(const char *key, long v, const char *ini_file) {
