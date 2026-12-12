@@ -100,6 +100,8 @@ static lv_timer_t *reset_all_osd_elements_timer = NULL;
 static int reset_all_elements_confirm = CONFIRMATION_UNCONFIRMED;
 static int save_changes_confirm = CONFIRMATION_UNCONFIRMED;
 static int cancel_changes_confirm = CONFIRMATION_UNCONFIRMED;
+// AIRYFIRM V0.6.1: one-shot callback run after "Save changes" is confirmed.
+static ui_osd_element_pos_save_hook_t save_hook = NULL;
 
 // used for slider scroll acceleration
 static uint32_t slider_scroll_last_tick = 0;
@@ -479,6 +481,11 @@ static int ui_handle_click() {
             persist_all_osd_element_settings(&g_setting.osd);
             show_osd_element_pos_ui = false;
             save_osd_elements_reset_label_text();
+            if (save_hook) {
+                ui_osd_element_pos_save_hook_t hook = save_hook;
+                save_hook = NULL;
+                hook();
+            }
 
             // some of the changes we made might also be displayed on the osd settings page
             // so we need to make sure to update its ui elements
@@ -609,7 +616,12 @@ void ui_osd_element_pos_init(void) {
     ui_set_selection(ui_cur_row);
 }
 
+void ui_osd_element_pos_set_save_hook(ui_osd_element_pos_save_hook_t hook) {
+    save_hook = hook;
+}
+
 void ui_osd_element_pos_on_enter() {
+    save_hook = NULL;
     ui_osd_el_pos_unchanged_settings = g_setting.osd;
 
     reset_ui();
@@ -625,6 +637,7 @@ void ui_osd_element_pos_update() {
 }
 
 void ui_osd_element_pos_cancel_and_hide() {
+    save_hook = NULL;
     show_osd_element_pos_ui = false;
     g_setting.osd = ui_osd_el_pos_unchanged_settings;
     reset_ui();

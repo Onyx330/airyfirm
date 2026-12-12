@@ -149,6 +149,14 @@ static void open_element_pos_preview() {
     app_state_push(APP_STATE_OSD_ELEMENT_PREV);
 }
 
+// AIRYFIRM V0.6.1 (AF-09): Custom becomes the active profile only when the
+// edited layout is saved; Cancel leaves the previous profile untouched.
+static void airy_custom_profile_saved(void) {
+    airy_settings_put_profile(&g_setting.airy, AIRY_PROFILE_CUSTOM, SETTING_INI);
+    btn_group_set_sel(&btn_group_airy_profile, AIRY_PROFILE_CUSTOM);
+    LOGI("AIRY profile: %s (custom layout saved)", airy_profile_name(g_setting.airy.profile));
+}
+
 static void on_click(uint8_t key, int sel) {
     switch (sel) {
 
@@ -165,10 +173,10 @@ static void on_click(uint8_t key, int sel) {
     case ROW_AIRY_EDIT_CUSTOM:
         // Custom is the original per-element layout; edit it with the
         // original Ripples element editor (show/hide, 4:3 and 16:9
-        // positions, save, cancel, reset all).
-        airy_settings_put_profile(&g_setting.airy, AIRY_PROFILE_CUSTOM, SETTING_INI);
-        btn_group_set_sel(&btn_group_airy_profile, AIRY_PROFILE_CUSTOM);
+        // positions, save, cancel, reset all). The editor previews every
+        // element whatever the active profile.
         open_element_pos_preview();
+        ui_osd_element_pos_set_save_hook(airy_custom_profile_saved);
         break;
 
     case ROW_AIRY_DIAG:
