@@ -362,6 +362,10 @@ int settings_put_osd_element(const setting_osd_goggle_element_t *element, char *
     return ret;
 }
 
+static int settings_osd_coord_or_default(long value, int max, int fallback) {
+    return (value >= 0 && value <= max) ? (int)value : fallback;
+}
+
 static void settings_load_osd_element(setting_osd_goggle_element_t *element, char *config_name, const setting_osd_goggle_element_t *defaults) {
     char buf[128];
 
@@ -369,16 +373,20 @@ static void settings_load_osd_element(setting_osd_goggle_element_t *element, cha
     element->show = settings_get_bool("osd", buf, defaults->show);
 
     snprintf(buf, sizeof(buf), "element_%s_pos_4_3_x", config_name);
-    element->position.mode_4_3.x = ini_getl("osd", buf, defaults->position.mode_4_3.x, SETTING_INI);
+    element->position.mode_4_3.x = settings_osd_coord_or_default(
+        ini_getl("osd", buf, defaults->position.mode_4_3.x, SETTING_INI), 1280, defaults->position.mode_4_3.x);
 
     snprintf(buf, sizeof(buf), "element_%s_pos_4_3_y", config_name);
-    element->position.mode_4_3.y = ini_getl("osd", buf, defaults->position.mode_4_3.y, SETTING_INI);
+    element->position.mode_4_3.y = settings_osd_coord_or_default(
+        ini_getl("osd", buf, defaults->position.mode_4_3.y, SETTING_INI), 720, defaults->position.mode_4_3.y);
 
     snprintf(buf, sizeof(buf), "element_%s_pos_16_9_x", config_name);
-    element->position.mode_16_9.x = ini_getl("osd", buf, defaults->position.mode_16_9.x, SETTING_INI);
+    element->position.mode_16_9.x = settings_osd_coord_or_default(
+        ini_getl("osd", buf, defaults->position.mode_16_9.x, SETTING_INI), 1280, defaults->position.mode_16_9.x);
 
     snprintf(buf, sizeof(buf), "element_%s_pos_16_9_y", config_name);
-    element->position.mode_16_9.y = ini_getl("osd", buf, defaults->position.mode_16_9.y, SETTING_INI);
+    element->position.mode_16_9.y = settings_osd_coord_or_default(
+        ini_getl("osd", buf, defaults->position.mode_16_9.y, SETTING_INI), 720, defaults->position.mode_16_9.y);
 }
 
 bool settings_get_bool(char *section, char *key, bool default_val) {
