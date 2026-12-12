@@ -90,6 +90,43 @@ const char *airy_diag_video_mode_name(int cam_mode);
 void airy_diag_origin(airy_diag_pos_t pos, int screen_w, int screen_h, bool is_43,
                       int box_w, int box_h, int *x, int *y);
 
+/* Flight-controller OSD occupancy (AIRYFIRM V0.6.1, AF-04).
+ * cells points at a rows x cols character map in the layout of
+ * msp_displayport's fc_osd[HD_VMAX][HD_HMAX]; 0x00 and 0x20 are empty.
+ * Cell (r, c) is drawn at (off_x + c * cell_w, off_y + r * cell_h) on the
+ * layer, exactly as osd.c fc_osd_init() places the glyph images. */
+typedef struct {
+    const uint16_t *cells;
+    int rows, cols;
+    int cell_w, cell_h;
+    int off_x, off_y;
+} airy_fc_grid_t;
+
+/* Number of non-empty FC OSD cells whose glyph rectangle intersects the
+ * box (x, y, w, h). 0 when grid or grid->cells is NULL. */
+int airy_diag_fc_overlap(const airy_fc_grid_t *grid, int x, int y, int w, int h);
+
+typedef enum {
+    AIRY_PLACE_PREFERRED = 0, /* the user's corner is free */
+    AIRY_PLACE_MOVED,         /* moved to the nearest free spot */
+    AIRY_PLACE_NONE,          /* no free spot for this box size */
+} airy_place_t;
+
+/* Overlap-avoiding placement. Starts from airy_diag_origin(pos, ...). If
+ * that box covers FC OSD glyphs, keeps the current position (cur_x, cur_y)
+ * when it is still free (no jumping), otherwise searches the margin band
+ * (inside the picture area, outside the centre keep-out where the
+ * crosshair and FC warnings live) for the free spot nearest to the user's
+ * corner. Returns AIRY_PLACE_NONE, with x and y set to the corner origin,
+ * when every candidate covers FC glyphs. Deterministic; no allocation. */
+airy_place_t airy_diag_place(airy_diag_pos_t pos, int screen_w, int screen_h, bool is_43,
+                             int box_w, int box_h, const airy_fc_grid_t *grid,
+                             bool have_cur, int cur_x, int cur_y, int *x, int *y);
+
+/* Centre keep-out used by airy_diag_place, in percent of the layer size:
+ * the box never enters the middle 40% x 40% of the screen. */
+#define AIRY_DIAG_KEEPOUT_PCT 30
+
 /* Margins from the picture edge used by airy_diag_origin. The top band
  * also avoids the native top-row OSD icons at their default positions. */
 #define AIRY_DIAG_MARGIN_X 24

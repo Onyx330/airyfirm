@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <log/log.h>
+
 #include "core/airy_diag.h"
 #include "core/battery.h"
 #include "core/dvr.h"
@@ -29,7 +31,36 @@ static diag_layer_t layers[2];
 static uint32_t last_refresh_ms;
 static uint32_t sample_count;
 static bool dirty = true;
-static uint32_t applied_accent = 0xFFFFFFFFu;
+static uint32_t applied_border[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
+static bool have_pos[2];
+static int pos_x[2], pos_y[2];
+static airy_diag_state_t placement_state = AIRY_DIAG_STATE_NORMAL;
+static uint32_t fallback_count; /* placement fallbacks entered (gdb/tests) */
+
+#define AIRY_DIAG_FALLBACK_BORDER 0xFFB000u /* amber */
+
+static const char *state_name(airy_diag_state_t s) {
+    switch (s) {
+    case AIRY_DIAG_STATE_NORMAL: return "normal";
+    case AIRY_DIAG_STATE_MOVED: return "moved off FC OSD";
+    case AIRY_DIAG_STATE_REDUCED: return "reduced detail to fit";
+    case AIRY_DIAG_STATE_YIELDED: return "hidden, FC OSD has priority";
+    default: return "?";
+    }
+}
+
+/* Size the label would take for text, without touching the label. */
+static void measure_label(lv_obj_t *label, const char *text, int *w, int *h) {
+    lv_point_t sz;
+    lv_txt_get_size(&sz, text, lv_obj_get_style_text_font(label, LV_PART_MAIN),
+                    lv_obj_get_style_text_letter_space(label, LV_PART_MAIN),
+                    lv_obj_get_style_text_line_space(label, LV_PART_MAIN),
+                    LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    *w = sz.x + lv_obj_get_style_pad_left(label, LV_PART_MAIN) +
+         lv_obj_get_style_pad_right(label, LV_PART_MAIN);
+    *h = sz.y + lv_obj_get_style_pad_top(label, LV_PART_MAIN) +
+         lv_obj_get_style_pad_bottom(label, LV_PART_MAIN);
+}
 
 static void style_label(lv_obj_t *label, bool fhd) {
     lv_obj_set_style_text_font(label, fhd ? &lv_font_montserrat_24 : &lv_font_montserrat_16, 0);
@@ -63,14 +94,18 @@ void airy_diag_overlay_init(lv_obj_t *layer_hd, int hd_w, int hd_h,
 }
 
 void airy_diag_overlay_hide(void) {
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 2; i++) {
+        have_pos[i] = false;
         if (layers[i].label && !lv_obj_has_flag(layers[i].label, LV_OBJ_FLAG_HIDDEN))
             lv_obj_add_flag(layers[i].label, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 void airy_diag_overlay_invalidate(void) {
     dirty = true;
     last_refresh_ms = 0;
+    /* A new corner or detail level: search again from the user's corner. */
+    have_pos[0] = have_pos[1] = false;
 }
 
 uint32_t airy_diag_overlay_sample_count(void) {
@@ -150,27 +185,81 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
 
     airy_diag_snapshot_t snap;
     take_snapshot(&snap);
+
+    /* AIRYFIRM V0.6.1 (AF-04): keep the panel off the FC OSD glyphs. */
+    static uint16_t cells[HD_VMAX * HD_HMAX];
+    airy_fc_grid_t grid;
+    osd_fc_grid_snapshot(is_fhd ? 1 : 0, cells, &grid.rows, &grid.cols,
+                         &grid.cell_w, &grid.cell_h, &grid.off_x, &grid.off_y);
+    grid.cells = cells;
+
+    const int li = is_fhd ? 1 : 0;
+    const bool is_43 = g_setting.osd.embedded_mode == EMBEDDED_4x3;
+    const airy_diag_level_t wanted = g_setting.airy.diag_level;
+    airy_diag_level_t lvl = wanted;
+    airy_place_t place;
     char text[512];
-    airy_diag_format(&snap, g_setting.airy.diag_level, text, sizeof(text));
+    int x = 0, y = 0;
+    /* Fallback 1: move to the nearest free spot. Fallback 2: fewer lines.
+     * Fallback 3: yield to the FC OSD (hidden) until space frees up. The
+     * stored settings are never changed, so every fallback reverts on its
+     * own as soon as the user's corner is free again. */
+    for (;;) {
+        int w, h;
+        airy_diag_format(&snap, lvl, text, sizeof(text));
+        measure_label(layer->label, text, &w, &h);
+        place = airy_diag_place(g_setting.airy.diag_pos, layer->w, layer->h, is_43, w, h, &grid,
+                                have_pos[li], pos_x[li], pos_y[li], &x, &y);
+        if (place != AIRY_PLACE_NONE || lvl == AIRY_DIAG_COMPACT)
+            break;
+        lvl = (airy_diag_level_t)(lvl - 1);
+    }
+
+    airy_diag_state_t state;
+    if (place == AIRY_PLACE_NONE)
+        state = AIRY_DIAG_STATE_YIELDED;
+    else if (lvl != wanted)
+        state = AIRY_DIAG_STATE_REDUCED;
+    else if (place == AIRY_PLACE_MOVED)
+        state = AIRY_DIAG_STATE_MOVED;
+    else
+        state = AIRY_DIAG_STATE_NORMAL;
+    if (state != placement_state) {
+        LOGI("AIRY diagnostics placement: %s (level %d of %d)", state_name(state), (int)lvl, (int)wanted);
+        placement_state = state;
+        if (state != AIRY_DIAG_STATE_NORMAL)
+            fallback_count++;
+    }
+
+    if (state == AIRY_DIAG_STATE_YIELDED) {
+        have_pos[li] = false;
+        if (!lv_obj_has_flag(layer->label, LV_OBJ_FLAG_HIDDEN))
+            lv_obj_add_flag(layer->label, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
 
     /* Only touch LVGL when the text actually changed. */
     if (strcmp(lv_label_get_text(layer->label), text) != 0)
         lv_label_set_text(layer->label, text);
 
-    uint32_t accent = airy_theme_hex(AIRY_ROLE_ACCENT);
-    if (accent != applied_accent) {
-        for (int i = 0; i < 2; i++)
-            if (layers[i].label)
-                lv_obj_set_style_border_color(layers[i].label, lv_color_hex(accent), 0);
-        applied_accent = accent;
+    /* Theme accent normally; amber while a fallback is active, so a moved
+     * or shortened panel is recognisable as such. */
+    const uint32_t border = state == AIRY_DIAG_STATE_NORMAL ? airy_theme_hex(AIRY_ROLE_ACCENT)
+                                                             : AIRY_DIAG_FALLBACK_BORDER;
+    if (border != applied_border[li]) {
+        lv_obj_set_style_border_color(layer->label, lv_color_hex(border), 0);
+        applied_border[li] = border;
     }
 
-    lv_obj_update_layout(layer->label);
-    int x, y;
-    airy_diag_origin(g_setting.airy.diag_pos, layer->w, layer->h,
-                     g_setting.osd.embedded_mode == EMBEDDED_4x3,
-                     lv_obj_get_width(layer->label), lv_obj_get_height(layer->label), &x, &y);
-    lv_obj_set_pos(layer->label, x, y);
+    if (!have_pos[li] || pos_x[li] != x || pos_y[li] != y)
+        lv_obj_set_pos(layer->label, x, y);
+    have_pos[li] = true;
+    pos_x[li] = x;
+    pos_y[li] = y;
     if (lv_obj_has_flag(layer->label, LV_OBJ_FLAG_HIDDEN))
         lv_obj_clear_flag(layer->label, LV_OBJ_FLAG_HIDDEN);
+}
+
+airy_diag_state_t airy_diag_overlay_state(void) {
+    return placement_state;
 }

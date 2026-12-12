@@ -1197,9 +1197,42 @@ void osd_update_element_positions() {
     }
 }
 
+// AIRYFIRM V0.6.1: layer position of FC OSD cell (0, 0), per layer.
+static int fc_grid_off_x[2], fc_grid_off_y[2];
+
+void osd_fc_grid_snapshot(uint8_t fhd, uint16_t *cells, int *rows, int *cols,
+                          int *cell_w, int *cell_h, int *off_x, int *off_y) {
+    fhd &= 1;
+    if (cells) {
+        for (int i = 0; i < HD_VMAX; i++) {
+            for (int j = 0; j < HD_HMAX; j++) {
+                uint16_t ch = fc_osd[i][j];
+                if (ch == 0x20)
+                    ch = elrs_osd[i][j];
+                cells[i * HD_HMAX + j] = ch;
+            }
+        }
+    }
+    if (rows)
+        *rows = HD_VMAX;
+    if (cols)
+        *cols = HD_HMAX;
+    if (cell_w)
+        *cell_w = fhd ? OSD_WIDTH_FHD : OSD_WIDTH_HD;
+    if (cell_h)
+        *cell_h = fhd ? OSD_HEIGHT_FHD : OSD_HEIGHT_HD;
+    if (off_x)
+        *off_x = fc_grid_off_x[fhd];
+    if (off_y)
+        *off_y = fc_grid_off_y[fhd];
+}
+
 static void fc_osd_init(uint8_t fhd, uint16_t OFFSET_X, uint16_t OFFSET_Y) {
     uint8_t osd_width = fhd ? OSD_WIDTH_FHD : OSD_WIDTH_HD;
     uint8_t osd_height = fhd ? OSD_HEIGHT_FHD : OSD_HEIGHT_HD;
+
+    fc_grid_off_x[fhd & 1] = OFFSET_X;
+    fc_grid_off_y[fhd & 1] = OFFSET_Y;
 
     load_fc_osd_font(fhd);
 

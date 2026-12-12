@@ -25,6 +25,16 @@ void airy_diag_overlay_hide(void);
 /* Settings changed: re-place and refresh on the next update. */
 void airy_diag_overlay_invalidate(void);
 
+/* Placement of the panel relative to the flight-controller OSD. */
+typedef enum {
+    AIRY_DIAG_STATE_NORMAL = 0, /* at the user's corner, full detail */
+    AIRY_DIAG_STATE_MOVED,      /* moved to the nearest spot free of FC OSD glyphs */
+    AIRY_DIAG_STATE_REDUCED,    /* fewer lines so that it fits a free spot */
+    AIRY_DIAG_STATE_YIELDED,    /* hidden: no free spot, the FC OSD has priority */
+} airy_diag_state_t;
+
+airy_diag_state_t airy_diag_overlay_state(void);
+
 /* Number of telemetry snapshots taken (for tests / overhead logging). */
 uint32_t airy_diag_overlay_sample_count(void);
 

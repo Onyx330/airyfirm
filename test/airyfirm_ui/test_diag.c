@@ -234,6 +234,131 @@ static void test_origin(void) {
     assert(x == 4 && y == 4);
 }
 
+/* AIRYFIRM V0.6.1 regression (AF-04): the V0.6 panel was always drawn at a
+ * fixed corner over the FC OSD. The grid below is the emulator's mock
+ * Betaflight layout (osd.c osd_inject_mock_fc), in the HD layer geometry of
+ * fc_osd_init(): 24x36 glyph cells starting at (20, 40). */
+#define GR 18
+#define GC 50
+static uint16_t fc[GR * GC];
+
+static void put(int r, int c, const char *t) {
+    for (int k = 0; t[k] && c + k < GC; k++)
+        fc[r * GC + c + k] = (uint8_t)t[k];
+}
+
+static void mock_betaflight(void) {
+    for (int i = 0; i < GR * GC; i++)
+        fc[i] = 0x20;
+    put(0, 1, "16.8V");
+    put(0, 22, "05:23");
+    put(0, 43, "RSSI 98");
+    put(1, 1, "12.4A");
+    put(1, 45, "LQ 99");
+    put(8, 1, "ALT  42M");
+    put(8, 24, "-+-");
+    put(8, 44, "58 KMH");
+    put(16, 1, "THR  42%");
+    put(16, 23, "ACRO");
+    put(16, 42, "1250MAH");
+    put(17, 1, "GPS 12");
+    put(17, 20, "HOME  128M");
+    put(17, 46, "REC");
+}
+
+static void test_fc_overlap_avoidance(void) {
+    airy_fc_grid_t g = {fc, GR, GC, 24, 36, 20, 40};
+    const int W = 1280, H = 720;
+    int x, y;
+
+    /* Overlap counting: cell (0,1) = '1' of 16.8V spans x 44..67, y 40..75. */
+    mock_betaflight();
+    assert(airy_diag_fc_overlap(&g, 44, 40, 24, 36) == 1);
+    assert(airy_diag_fc_overlap(&g, 44, 40, 5 * 24, 36) == 5);   /* "16.8V" */
+    assert(airy_diag_fc_overlap(&g, 600, 300, 10, 10) == 0);     /* empty cell */
+    assert(airy_diag_fc_overlap(&g, 0, 0, 20, 40) == 0);         /* left of / above grid */
+    assert(airy_diag_fc_overlap(NULL, 44, 40, 24, 36) == 0);
+    assert(airy_diag_fc_overlap(&g, 44, 40, 0, 36) == 0);
+
+    /* No FC OSD: the user's corner, unchanged from V0.6. */
+    for (int i = 0; i < GR * GC; i++)
+        fc[i] = 0x20;
+    for (int p = 0; p < AIRY_DIAG_POS_COUNT; p++) {
+        int ox, oy;
+        airy_diag_origin(p, W, H, false, 260, 183, &ox, &oy);
+        assert(airy_diag_place(p, W, H, false, 260, 183, &g, false, 0, 0, &x, &y) == AIRY_PLACE_PREFERRED);
+        assert(x == ox && y == oy);
+    }
+    /* 0x00 (cleared at boot) also counts as empty. */
+    for (int i = 0; i < GR * GC; i++)
+        fc[i] = 0x00;
+    assert(airy_diag_place(AIRY_DIAG_POS_TOP_RIGHT, W, H, false, 260, 183, &g, false, 0, 0, &x, &y) == AIRY_PLACE_PREFERRED);
+
+    /* Mock Betaflight: every corner/size/aspect either finds a spot free of
+     * FC glyphs outside the centre keep-out, or reports NONE. */
+    mock_betaflight();
+    const int boxes[][2] = {{260, 31}, {260, 88}, {280, 183}}; /* compact, standard, advanced (HD) */
+    int moved = 0, none = 0;
+    for (int a = 0; a < 2; a++)
+        for (int b = 0; b < 3; b++)
+            for (int p = 0; p < AIRY_DIAG_POS_COUNT; p++) {
+                const int w = boxes[b][0], h = boxes[b][1];
+                airy_place_t r = airy_diag_place(p, W, H, a, w, h, &g, false, 0, 0, &x, &y);
+                if (r == AIRY_PLACE_NONE) {
+                    none++;
+                    continue;
+                }
+                moved += r == AIRY_PLACE_MOVED;
+                assert(airy_diag_fc_overlap(&g, x, y, w, h) == 0);
+                assert(x >= 4 && y >= 4 && x + w <= W - 4 && y + h <= H - 4);
+                /* A moved panel never enters the centre keep-out (the user's
+                 * own corner keeps the V0.6 geometry, see test_origin). */
+                int kx0 = W * AIRY_DIAG_KEEPOUT_PCT / 100, ky0 = H * AIRY_DIAG_KEEPOUT_PCT / 100;
+                if (r == AIRY_PLACE_MOVED)
+                    assert(!(x < W - kx0 && x + w > kx0 && y < H - ky0 && y + h > ky0));
+                if (a) {
+                    int left = (W - H * 4 / 3) / 2;
+                    assert(x >= left && x + w <= left + H * 4 / 3);
+                }
+            }
+    printf("placement on mock Betaflight OSD: %d moved, %d without a free spot of 24\n", moved, none);
+    assert(moved > 0);
+    /* Compact always fits next to this layout. */
+    for (int a = 0; a < 2; a++)
+        for (int p = 0; p < AIRY_DIAG_POS_COUNT; p++)
+            assert(airy_diag_place(p, W, H, a, 260, 31, &g, false, 0, 0, &x, &y) != AIRY_PLACE_NONE);
+    /* The exact V0.6 overlaps (Top R over RSSI/LQ, Bottom R over 1250MAH/REC). */
+    int ox, oy;
+    airy_diag_origin(AIRY_DIAG_POS_BOTTOM_RIGHT, W, H, false, 260, 88, &ox, &oy);
+    assert(airy_diag_fc_overlap(&g, ox, oy, 260, 88) > 0);
+    assert(airy_diag_place(AIRY_DIAG_POS_BOTTOM_RIGHT, W, H, false, 260, 88, &g, false, 0, 0, &x, &y) == AIRY_PLACE_MOVED);
+    assert(airy_diag_fc_overlap(&g, x, y, 260, 88) == 0);
+
+    /* Stability: a still-free current spot is kept (no jumping). */
+    int sx = x, sy = y;
+    int x2, y2;
+    assert(airy_diag_place(AIRY_DIAG_POS_BOTTOM_RIGHT, W, H, false, 260, 88, &g, true, sx, sy, &x2, &y2) == AIRY_PLACE_MOVED);
+    assert(x2 == sx && y2 == sy);
+    /* ...but it returns to the user's corner as soon as that is free. */
+    for (int i = 0; i < GR * GC; i++)
+        fc[i] = 0x20;
+    assert(airy_diag_place(AIRY_DIAG_POS_BOTTOM_RIGHT, W, H, false, 260, 88, &g, true, sx, sy, &x2, &y2) == AIRY_PLACE_PREFERRED);
+    assert(x2 == ox && y2 == oy);
+
+    /* Full screen of FC text: nothing is free -> NONE, origin returned. */
+    for (int i = 0; i < GR * GC; i++)
+        fc[i] = 'X';
+    assert(airy_diag_place(AIRY_DIAG_POS_TOP_LEFT, W, H, false, 260, 31, &g, false, 0, 0, &x, &y) == AIRY_PLACE_NONE);
+    airy_diag_origin(AIRY_DIAG_POS_TOP_LEFT, W, H, false, 260, 31, &ox, &oy);
+    assert(x == ox && y == oy);
+
+    /* FHD layer geometry (BoxPro: 36x54 cells from (20, 40)). */
+    mock_betaflight();
+    airy_fc_grid_t gf = {fc, GR, GC, 36, 54, 20, 40};
+    airy_place_t r = airy_diag_place(AIRY_DIAG_POS_TOP_RIGHT, 1920, 1080, false, 390, 46, &gf, false, 0, 0, &x, &y);
+    assert(r != AIRY_PLACE_NONE && airy_diag_fc_overlap(&gf, x, y, 390, 46) == 0);
+}
+
 static void test_refresh_gate(void) {
     uint32_t last = 0;
     for (uint32_t t = 0; t < 10000; t += 10)
@@ -257,6 +382,7 @@ int main(void) {
     test_analog_and_other_sources();
     test_buffer_safety();
     test_origin();
+    test_fc_overlap_avoidance();
     test_refresh_gate();
     puts("test_diag: all checks passed");
     return 0;
