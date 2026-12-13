@@ -1,6 +1,7 @@
 #include "osd.h"
 
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdint.h>
@@ -1311,7 +1312,7 @@ void osd_fhd(uint8_t fhd) {
 int load_fc_osd_font_bmp(const char *file, uint8_t fhd) {
     char *buf;
     struct stat stFile;
-    int fd, size, rd;
+    int fd, size;
     int boundry_width;
     int osd_width = fhd ? OSD_WIDTH_FHD : OSD_WIDTH_HD;
     int osd_height = fhd ? OSD_HEIGHT_FHD : OSD_HEIGHT_HD;
@@ -1322,20 +1323,41 @@ int load_fc_osd_font_bmp(const char *file, uint8_t fhd) {
     if (fd < 0)
         return -1;
 
-    fstat(fd, &stFile);
+    if (fstat(fd, &stFile) < 0 || stFile.st_size < (off_t)sizeof(bmpFileHead) || stFile.st_size > INT_MAX) {
+        close(fd);
+        return -3;
+    }
     size = stFile.st_size;
     buf = (char *)malloc(size);
-    if (!buf)
+    if (!buf) {
+        close(fd);
         return -2;
+    }
 
-    rd = read(fd, buf, size);
-    if (rd != size)
-        return -3;
+    size_t loaded = 0;
+    while (loaded < (size_t)size) {
+        ssize_t rd = read(fd, buf + loaded, (size_t)size - loaded);
+        if (rd <= 0) {
+            close(fd);
+            free(buf);
+            return -3;
+        }
+        loaded += (size_t)rd;
+    }
 
     close(fd);
 
     bmpFileHead *bmp = (bmpFileHead *)buf;
-    char *pb = buf + sizeof(bmpFileHead) + bmp->info.biClrUsed;
+    size_t pixel_offset = sizeof(bmpFileHead) + (size_t)bmp->info.biClrUsed;
+
+    // Reject incomplete or incompatible atlases before changing any live glyphs.
+    if (bmp->file.bfType != 0x4d42 || bmp->info.biBitCount != 24 ||
+        bmp->info.biCompression != 0 || bmp->file.bfOffBits != pixel_offset ||
+        pixel_offset > (size_t)size) {
+        free(buf);
+        return -3;
+    }
+    char *pb = buf + pixel_offset;
 
     if (bmp->info.biWidth == (OSD_HNUM * osd_width)) {
         // no boundry
@@ -1346,6 +1368,12 @@ int load_fc_osd_font_bmp(const char *file, uint8_t fhd) {
     }
 
     line_size = (((osd_width + boundry_width) * OSD_HNUM + boundry_width) * 3 + 3) & 0xFFFC; // 4bytes align
+    if (bmp->info.biWidth != (uint32_t)((osd_width + boundry_width) * OSD_HNUM + boundry_width) ||
+        bmp->info.biHeight != (uint32_t)((osd_height + boundry_width) * OSD_VNUM + boundry_width) ||
+        pixel_offset + (size_t)line_size * bmp->info.biHeight > (size_t)size) {
+        free(buf);
+        return -3;
+    }
 
     // read OSD font
     uint8_t h, v;
