@@ -1400,7 +1400,9 @@ int load_fc_osd_font_bmp(const char *file, uint8_t fhd) {
             }
         }
     }
-    // free(buf); //FIX ME, ntant, it seems system becomes unstable if uncomment this ???
+    // The BMP pixels have been copied into osdFont_hd/osdFont_fhd. LVGL's
+    // image descriptors refer to those static arrays, not to this file buffer.
+    free(buf);
     return 0;
 }
 
