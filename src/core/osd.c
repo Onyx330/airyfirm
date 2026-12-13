@@ -1348,6 +1348,11 @@ int load_fc_osd_font_bmp(const char *file, uint8_t fhd) {
     close(fd);
 
     bmpFileHead *bmp = (bmpFileHead *)buf;
+    // Check before adding: biClrUsed can wrap size_t on 32-bit targets.
+    if ((size_t)bmp->info.biClrUsed > (size_t)size - sizeof(bmpFileHead)) {
+        free(buf);
+        return -3;
+    }
     size_t pixel_offset = sizeof(bmpFileHead) + (size_t)bmp->info.biClrUsed;
 
     // Reject incomplete or incompatible atlases before changing any live glyphs.
@@ -1370,7 +1375,7 @@ int load_fc_osd_font_bmp(const char *file, uint8_t fhd) {
     line_size = (((osd_width + boundry_width) * OSD_HNUM + boundry_width) * 3 + 3) & 0xFFFC; // 4bytes align
     if (bmp->info.biWidth != (uint32_t)((osd_width + boundry_width) * OSD_HNUM + boundry_width) ||
         bmp->info.biHeight != (uint32_t)((osd_height + boundry_width) * OSD_VNUM + boundry_width) ||
-        pixel_offset + (size_t)line_size * bmp->info.biHeight > (size_t)size) {
+        (size_t)bmp->info.biHeight > ((size_t)size - pixel_offset) / (size_t)line_size) {
         free(buf);
         return -3;
     }
