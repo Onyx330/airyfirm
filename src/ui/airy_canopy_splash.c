@@ -6,12 +6,14 @@
 #include <unistd.h>
 #include <lvgl/lvgl.h>
 #include <log/log.h>
+#include "core/airy_canopy_hud.h"
 #include "core/app_state.h"
 #include "core/settings.h"
 #include "driver/dm5680.h"
 #include "platform/paths.h"
 
-static lv_obj_t *veil,*message,*subtitle,*loader,*bar;
+static lv_obj_t *veil,*title,*loader,*bar;
+static uint32_t *title_pixels;
 static bool finished,transitioning;
 static uint32_t shown_at;
 static unsigned choice;
@@ -25,9 +27,15 @@ static bool video_ready(void) {
 
 unsigned airy_canopy_message_index(uint32_t entropy) { return entropy % 3u; }
 
+static void free_title(void) {
+    free(title_pixels);
+    title_pixels=NULL;
+}
+
 static void finished_anim(lv_anim_t *a) {
     (void)a;
     if(veil) lv_obj_del(veil);
+    free_title();
     lv_img_cache_set_size(0);
     veil=NULL; finished=true; transitioning=false;
 }
@@ -82,33 +90,46 @@ static void create_splash(void) {
             LOGI("AIRY CANOPY background: %s",path);
         }
     }
-    message=lv_label_create(veil);
-    lv_label_set_recolor(message,true);
-    static const char *const lines[]={
-        "#E52535 I BELIEVE# IN YOU",
-        "YOU ARE #E52535 THE BIRD#",
-        "#E52535 FLYING TODAY?# BRRRRR"
+    /* The title in the Canopy's own face (Chakra Petch, the HUD atlas) over a
+     * soft dark band, so it reads over any landscape. */
+    static const char *const lines[][2]={
+        {"I BELIEVE"," IN YOU"},
+        {"YOU ARE ","THE BIRD"},
+        {"FLYING TODAY?"," BRRRRR"}
     };
-    lv_label_set_text(message,lines[choice]);
-    lv_obj_set_width(message,w-40);
-    lv_label_set_long_mode(message,LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(message,LV_TEXT_ALIGN_CENTER,0);
-    lv_obj_set_style_text_font(message,&lv_font_montserrat_48,0);
-    lv_obj_set_style_text_color(message,lv_color_white(),0);
-    lv_obj_set_style_shadow_color(message,lv_color_black(),0);
-    lv_obj_set_style_shadow_width(message,12,0);
-    lv_obj_set_style_shadow_opa(message,LV_OPA_COVER,0);
-    lv_obj_align(message,LV_ALIGN_CENTER,0,-32);
-    subtitle=lv_label_create(veil);
-    lv_label_set_text(subtitle,"inspired by fpvOS");
-    lv_obj_set_style_text_color(subtitle,lv_color_white(),0);
-    lv_obj_set_style_text_font(subtitle,w>=1920?&lv_font_montserrat_24:&lv_font_montserrat_16,0);
-    lv_obj_align_to(subtitle,message,LV_ALIGN_OUT_BOTTOM_MID,0,10);
+    static const bool red_first[]={true,false,true};
+    const int band_h=h*30/100, band_y=(h-band_h)/2;
+    title_pixels=calloc((size_t)w*band_h,sizeof(uint32_t));
+    if(title_pixels) {
+        airy_canopy_surface_t surf={0,band_y,w,band_h,title_pixels};
+        const float px=h*64.0f/720.0f, sub=h*19.0f/720.0f;
+        for(int y=0;y<band_h;y++) {
+            float t=(float)(y-band_h/2)/(band_h/2.0f); if(t<0) t=-t;
+            const uint32_t a=(uint32_t)(0.62f*(1.0f-t*t)*255.0f);
+            for(int x=0;x<w;x++) title_pixels[(size_t)y*w+x]=(a<<24)|0x08090Cu;
+        }
+        const char *const *line=lines[choice];
+        const float w0=airy_canopy_flat_text_width(line[0],px), w1=airy_canopy_flat_text_width(line[1],px);
+        const float x0=(w-(w0+w1))/2.0f, base=band_y+band_h/2.0f+px*0.18f;
+        for(int pass=0;pass<2;pass++) {
+            const float o=pass?0.0f:h*2.0f/720.0f;
+            const uint32_t c0=pass?(red_first[choice]?0xE52535u:0xFFFFFFu):0x000000u;
+            const uint32_t c1=pass?(red_first[choice]?0xFFFFFFu:0xE52535u):0x000000u;
+            airy_canopy_draw_flat_text(&surf,line[0],x0+o,base+o,px,c0,pass?1.0f:0.55f);
+            airy_canopy_draw_flat_text(&surf,line[1],x0+w0+o,base+o,px,c1,pass?1.0f:0.55f);
+        }
+        const char *credit="inspired by fpvOS";
+        airy_canopy_draw_flat_text(&surf,credit,(w-airy_canopy_flat_text_width(credit,sub))/2.0f,
+                                   base+px*0.62f,sub,0xFFFFFFu,0.9f);
+        title=lv_canvas_create(veil);
+        lv_canvas_set_buffer(title,title_pixels,w,band_h,LV_IMG_CF_TRUE_COLOR_ALPHA);
+        lv_obj_set_pos(title,0,band_y);
+    }
     loader=lv_obj_create(veil);
     lv_obj_set_size(loader,w>=1920?240:160,4);
     lv_obj_set_style_bg_color(loader,lv_color_white(),0);
     lv_obj_set_style_border_width(loader,0,0); lv_obj_set_style_pad_all(loader,0,0);
-    lv_obj_align_to(loader,subtitle,LV_ALIGN_OUT_BOTTOM_MID,0,22);
+    lv_obj_align(loader,LV_ALIGN_CENTER,0,h*30/100/2+h/36);
     bar=lv_obj_create(loader);
     lv_obj_set_size(bar,w>=1920?60:40,4);
     lv_obj_set_style_bg_color(bar,lv_color_hex(0xE52535),0);
@@ -129,7 +150,7 @@ void airy_canopy_splash_update(void) {
     }
     if(g_app_state!=APP_STATE_VIDEO) {
         lv_anim_del(bar,NULL);
-        lv_obj_del(veil); lv_img_cache_set_size(0); veil=NULL; finished=true; return;
+        lv_obj_del(veil); free_title(); lv_img_cache_set_size(0); veil=NULL; finished=true; return;
     }
     if(!transitioning && lv_tick_elaps(shown_at)>600 &&
        video_ready()) {
