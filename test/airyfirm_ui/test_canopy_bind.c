@@ -64,17 +64,45 @@ static void test_known(void) {
     assert(row_has(&l.rows[0], "FC --"));        /* no FC OSD read: nothing claimed */
     assert(row_has(&l.rows[1], "71C") && l.rows[1].parts[0].alert == 1);   /* amber from 70 C */
     assert(row_has(&l.rows[1], "12.4V"));
-    assert(r.figures[0].known && !strcmp(r.figures[0].value, "91"));        /* worse receiver */
-    assert(r.figures[1].known && !strcmp(r.figures[1].value, "6"));
+    /* Right wing, kestrel-gnd's layout: no GPS speed, no distance. */
+    assert(!r.figures[0].known && !r.figures[1].shown);
+    assert(!r.figures[2].shown);                               /* no receiver valid: no dB */
     assert(!strcmp(r.tracks[0].label, "RC --") && r.tracks[0].level == 0);   /* control link: FC only */
-    assert(r.tracks[1].level == 0.75f && r.tracks[1].segments == AIRY_CANOPY_SEGS_THIN);
-    assert(row_has(&r.rows[0], "VTX R1 5658MHz") && row_has(&r.rows[0], "WIDE"));
-    assert(row_has(&r.rows[1], "-- \xe2\x80\xa2 -- \xe2\x80\xa2 540p90"));   /* Mbps, latency stay "--" */
+    assert(!strcmp(r.tracks[1].label, "VIDEO") && r.tracks[1].level == 0.75f &&
+           r.tracks[1].segments == AIRY_CANOPY_SEGS_THIN && r.tracks[1].link_alert == 0);
+    assert(row_has(&r.rows[0], "VTX 5658MHz") && r.rows[0].nparts == 1);    /* no power, no temp reported */
+    /* Estimates carry "~": 540p90 is 1000/90 + 3 = 14 ms; wide ~25 Mbps. */
+    assert(row_has(&r.rows[1], "~25Mbps \xe2\x80\xa2 ~14ms \xe2\x80\xa2 540p90"));
     assert(r.state[0] == 0 && r.dim == 1.0f);
-    /* A stale receiver is not shown as a reading. */
-    m.rx[1].rssi_at = now - 5000;
+    /* The link's dB: the best antenna of a valid receiver, never of an invalid one. */
+    s.rx_valid[0] = false; s.rx_valid[1] = true;
+    s.rx_rssi[0] = 0x10; s.rx_rssi[1] = 0x10; s.rx_rssi[2] = 0x50; s.rx_rssi[3] = 0x90;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
-    assert(!r.figures[0].known);
+    assert(r.figures[2].known && !strcmp(r.figures[2].value, "~12") && !strcmp(r.figures[2].unit, "dB"));
+    /* VTX temperature level 4: ~50 C; level 8: at least 68 C, amber; heat protection: HOT, red. */
+    s.vtx_temp_raw = 0x84;
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(row_has(&r.rows[0], "~50C") && r.rows[0].parts[1].alert == 0);
+    s.vtx_temp_raw = 0x88;
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(row_has(&r.rows[0], "~68C+") && r.rows[0].parts[1].alert == 1);
+    s.vtx_temp_raw = 0xC8;
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(row_has(&r.rows[0], "HOT") && r.rows[0].parts[1].alert == 2);
+    s.vtx_temp_raw = 0x04;                                     /* bit 7 clear: not reported */
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(r.rows[0].nparts == 1);
+    /* Narrow: the rate scaled; a weak link turns the VIDEO track amber, then red. */
+    s.bw_narrow = 1; s.vlq = 3;
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(row_has(&r.rows[1], "~16Mbps") && r.tracks[1].link_alert == 1);
+    s.vlq = 1;
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(r.tracks[1].link_alert == 2);
+    /* Not locked: no estimate is made for a picture that is not there. */
+    s.llock = false;
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(row_has(&r.rows[1], "-- \xe2\x80\xa2 -- \xe2\x80\xa2 540p90") && !strcmp(r.state, "IDLE"));
     /* The mode is only shown once the VTX has reported it. */
     s.cam_reported = false;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
@@ -108,7 +136,29 @@ static void test_fc(void) {
     assert(!strcmp(l.state, "DISARMED") && !l.armed);
     assert(row_has(&l.rows[0], "ACRO") && row_has(&l.rows[0], "5'23\""));
     assert(!strcmp(r.tracks[0].label, "RC LQ") && r.tracks[0].level > 0.98f);
-    assert(r.figures[2].known && !strcmp(r.figures[2].value, "58") && !strcmp(r.figures[2].unit, "km/h"));
+    assert(r.figures[0].known && !strcmp(r.figures[0].value, "58") && !strcmp(r.figures[0].unit, "km/h"));
+    assert(!r.figures[1].shown);
+    /* Home distance, the VTX's power from Betaflight's VTX element. */
+    fc.dist_m = (airy_fc_value_t){true, 1234, now};
+    fc.have_vtx_pwr = true; strcpy(fc.vtx_pwr, "25mW");
+    s.channel_mhz = 5658;
+    airy_canopy_bind(&s, &m, &fc, now, &l, &r);
+    assert(r.figures[1].known && !strcmp(r.figures[1].value, "1.23") && !strcmp(r.figures[1].unit, "km"));
+    assert(row_has(&r.rows[0], "VTX 5658MHz") && row_has(&r.rows[0], "25mW"));
+    fc.vtx_pit = true;
+    airy_canopy_bind(&s, &m, &fc, now, &l, &r);
+    assert(row_has(&r.rows[0], "PIT"));
+    /* Betaflight's own warning takes the state slot, over DISARMED. */
+    fc.warn_level = 2; strcpy(fc.warn, "FAILSAFE");
+    airy_canopy_bind(&s, &m, &fc, 3600, &l, &r);
+    assert(!strcmp(l.state, "FAILSAFE") && l.state_alert == 2);
+    fc.batt_alert = 1;                                 /* LOW BATT never hides a FAILSAFE */
+    airy_canopy_bind(&s, &m, &fc, 2400, &l, &r);
+    assert(!strcmp(l.state, "FAILSAFE"));
+    fc.warn_level = 1; strcpy(fc.warn, "RSSI LOW"); fc.batt_alert = 2;   /* LAND NOW outranks it */
+    airy_canopy_bind(&s, &m, &fc, 3600, &l, &r);
+    assert(!strcmp(l.state, "LAND NOW") && l.state_alert == 2);
+    fc.warn_level = 0; fc.warn[0] = 0; fc.batt_alert = 0;
     /* No cell element: the pack is the headline. */
     fc.cell_v.have = false;
     airy_canopy_bind(&s, &m, &fc, now, &l, &r);

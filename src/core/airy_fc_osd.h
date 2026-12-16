@@ -17,6 +17,9 @@
  *    AIRY_FC_HOLD_MS, then dropped.
  *  - The grid itself must be fresh (AIRY_FC_FRESH_MS since the last DisplayPort
  *    update); a stale grid marks every reading stale.
+ *  - Warnings: the Betaflight warning texts of osd_warnings.c that matter in
+ *    flight are read so the Canopy can show them when Betaflight's own OSD
+ *    is hidden (phase 4); LOW BATTERY / LAND NOW stay in batt_alert.
  *  - Arm state: only "DISARMED" (Betaflight's DISARMED element) is read.
  *    ARMED is never asserted - its absence proves nothing.
  *
@@ -43,6 +46,7 @@
 #define BF_SYM_SPEED 0x70
 #define BF_SYM_LINK_QUALITY 0x7B
 #define BF_SYM_KM 0x7D
+#define BF_SYM_MILES 0x7E
 #define BF_SYM_ALTITUDE 0x7F
 #define BF_SYM_BATT_FULL 0x90
 #define BF_SYM_MAIN_BATT 0x97
@@ -69,6 +73,11 @@ typedef struct {
     int batt_alert; uint64_t alert_at;       /* 1 LOW BATTERY, 2 LAND NOW */
     uint32_t ambiguous;                      /* readings rejected as ambiguous so far */
     float sag_avg; uint64_t sag_at;          /* kestrel-gnd CellSag: the cell's 10 s average */
+    /* Phase 4 */
+    airy_fc_value_t dist_m;                  /* home distance (OSD_HOME_DIST) */
+    bool have_vtx_pwr; char vtx_pwr[8]; uint64_t vtx_pwr_at;  /* OSD_VTX_CHANNEL power label */
+    bool vtx_pit;                            /* that element's 'P' (pit mode) */
+    int warn_level; char warn[16]; uint64_t warn_at;          /* Betaflight warning, 1 warn 2 crit */
 } airy_fc_telem_t;
 
 void airy_fc_telem_reset(airy_fc_telem_t *t);

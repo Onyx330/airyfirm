@@ -117,6 +117,11 @@ void osd_signal_update();
 #ifdef EMULATOR_BUILD
 void osd_inject_mock_fc(void); // emulator: mock a Betaflight OSD for the FPV view
 void osd_emu_mock_stream(void); // emulator: the mock FC keeps streaming
+// AIRYFIRM V4 phase 4: Canopy full mode draws the FC's OSD grid blank (its
+// cells stay in fc_osd for the Canopy to read). Reversible; ELRS goggle
+// messages are still drawn. Returns true when the state changed.
+bool osd_fc_set_hidden(bool hide);
+bool osd_fc_hidden(void);
 #endif
 void osd_hdzero_update(void);
 void osd_rec_update(bool enable);

@@ -1561,10 +1561,16 @@ void osd_inject_mock_fc(void) {
     PUT(top ? 3 : 16, top ? 44 : 42, "1250" "\x07");         // SYM_MAH
     PUT(top ? 3 : 17, 1, "\x1e\x1f" "12");                  // SYM_SAT_L SYM_SAT_R
     PUT(12, 21, "DISARMED");
+    PUT(top ? 4 : 17, top ? 1 : 42, "R:1:25");               // OSD_VTX_CHANNEL band:chan:power
+    PUT(top ? 5 : 15, top ? 44 : 1, "\x11" "120" "\x0c");     // SYM_HOMEFLAG home distance, SYM_M
+    // AIRY_CANOPY_EMU_FC_WARN: a Betaflight warning text where osd_warnings.c
+    // draws it (e.g. "FAIL SAFE", "RSSI LOW").
+    const char *warn = getenv("AIRY_CANOPY_EMU_FC_WARN");
+    if (warn && *warn) PUT(10, 20, warn);
 #undef PUT
     /* The VTX configuration packet the goggle would receive with it:
      * 540p90, FC variant BTFL (msp_displayport.c parser_config layout). */
-    uint8_t config[13] = {12, 0xEE, 'B', 'T', 'F', 'L', 0, 0, 0, 0, 0, 0, 0x55};
+    uint8_t config[13] = {12, 0xEE, 'B', 'T', 'F', 'L', 0, 0x84, 0, 0, 0, 0, 0x55};  /* VTX temp level 4 */
     static uint8_t lq_counter;
     config[6] = lq_counter++;
     parser_config(config);
@@ -1572,6 +1578,19 @@ void osd_inject_mock_fc(void) {
     osd_signal_update();
 }
 #endif
+
+static volatile bool fc_osd_hidden;
+
+bool osd_fc_hidden(void) { return fc_osd_hidden; }
+
+bool osd_fc_set_hidden(bool hide) {
+    if (fc_osd_hidden == hide)
+        return false;
+    fc_osd_hidden = hide;
+    LOGI("AIRY Canopy: Betaflight OSD %s", hide ? "hidden (read by the Canopy)" : "shown");
+    osd_signal_update(); // redraw every cell through thread_osd
+    return true;
+}
 
 void *thread_osd(void *ptr) {
     static uint8_t fhd_d = 0;
@@ -1588,7 +1607,7 @@ void *thread_osd(void *ptr) {
         // display osd
         for (int i = 0; i < HD_VMAX; i++) {
             for (int j = 0; j < HD_HMAX; j++) {
-                uint16_t ch = fc_osd[i][j];
+                uint16_t ch = fc_osd_hidden ? 0x20 : fc_osd[i][j];
                 if (ch == 0x20)
                     ch = elrs_osd[i][j];
                 if (ch != osd_buf_shadow[i][j]) {

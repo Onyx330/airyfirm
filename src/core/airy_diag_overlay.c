@@ -111,6 +111,7 @@ void airy_diag_overlay_init(lv_obj_t *layer_hd, int hd_w, int hd_h,
 void airy_diag_overlay_hide(void) {
     airy_studio_hide();
     airy_canopy_view_hide();
+    osd_fc_set_hidden(false);   /* Betaflight's OSD is back whenever the Canopy is off */
     for (int i = 0; i < 2; i++) {
         have_pos[i] = false;
         if (layers[i].label && !lv_obj_has_flag(layers[i].label, LV_OBJ_FLAG_HIDDEN))
@@ -285,13 +286,23 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
          * (the aircraft's) stays off unless it is being edited. */
         const bool show_l = layout->panel[0].enabled && (studio || !g_setting.airy.canopy_hybrid);
         const bool show_r = layout->panel[1].enabled;
+        /* Phase 4: full Canopy is the only HUD. Betaflight's own OSD is drawn
+         * blank while the Canopy reads it (BTFL reported): its grid is still
+         * parsed, and its warnings move to the left wing's state slot. Any
+         * other FC (INAV, ArduPilot...) cannot be read, so its OSD stays. */
+        const bool hide_fc = !studio && !g_setting.airy.canopy_hybrid && show_l &&
+                             fc.status != AIRY_FC_UNSUPPORTED && camera_video_is_reported();
+        osd_fc_set_hidden(hide_fc);
         airy_canopy_view_show(i, ratio43, &l, show_l, &r, show_r, 1.0f,
                               (uint8_t)layout->panel[0].opacity, (uint8_t)layout->panel[1].opacity);
-        if(!studio) canopy_yield_to_fc(i);
-        else airy_studio_update(&snap,i);
+        /* A hidden grid covers nothing: the wings never yield to it. */
+        if(studio) airy_studio_update(&snap,i);
+        else if(!hide_fc) canopy_yield_to_fc(i);
+        else canopy_yielded[0] = canopy_yielded[1] = false;
         return;
     }
     airy_canopy_view_hide();
+    osd_fc_set_hidden(false);
     if(g_setting.airy.diag_v3 || airy_studio_active()) {
         if(!lv_obj_has_flag(layer->label,LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(layer->label,LV_OBJ_FLAG_HIDDEN);
         airy_studio_update(&snap,is_fhd?1:0);

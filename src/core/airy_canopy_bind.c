@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "airy_canopy_bind.h"
+#include "airy_link_estimate.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -83,8 +84,15 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     /* The state slot: DISARMED when Betaflight shows it; the pack warning
      * taking turns with it every 1.2 s. ARMED is never asserted. */
     if (fc_ok && fc->disarmed) snprintf(l->state, sizeof(l->state), "DISARMED");
+    /* Betaflight's own warning (its OSD may be hidden): it takes the slot. */
+    if (fc_ok && fc->warn_level) {
+        snprintf(l->state, sizeof(l->state), "%s", fc->warn);
+        l->state_alert = (uint8_t)fc->warn_level;
+        if (fc->warn_level == 2 && (now / 200) % 2 == 1) l->state_opacity = 0.30f;
+    }
     if (alert) {
-        const bool warning_turn = !l->state[0] || (now / 1200) % 2 == 0;
+        const bool warning_turn = !l->state[0] || (!l->state_alert && (now / 1200) % 2 == 0) ||
+                                  (l->state_alert && l->state_alert < alert);
         if (warning_turn) {
             snprintf(l->state, sizeof(l->state), "%s", alert == 2 ? "LAND NOW" : "LOW BATT");
             l->state_alert = (uint8_t)alert;
@@ -123,44 +131,77 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
         text(&l->rows[1], buf, 0, 16);
     }
 
-    /* ---- RIGHT: the links ---- */
+    /* ---- RIGHT: the links, kestrel-gnd's default layout ----
+     * big Speed, small Distance, small2 the link's dB; RC and VIDEO tracks;
+     * the air unit's row and the video row. An ESTIMATE (airy_link_estimate)
+     * is always written with a leading "~". */
     const bool hdzero = s && s->source == AIRY_SRC_HDZERO;
-    int dlq = -1;
-    if (hdzero && m && airy_fresh(m->rx[0].rssi_at, now) && airy_fresh(m->rx[1].rssi_at, now)) {
-        dlq = m->rx[0].dlq < m->rx[1].dlq ? m->rx[0].dlq : m->rx[1].dlq;
-        if (dlq > 100) dlq = -1;
-    }
-    const int vlq = hdzero && s->vlq >= 0 && s->vlq <= 8 ? s->vlq : -1;
-    snprintf(buf, sizeof(buf), "%d", dlq);
-    figure(&r->figures[0], dlq >= 0, buf, "LQ", false);
-    snprintf(buf, sizeof(buf), "%d", vlq);
-    figure(&r->figures[1], vlq >= 0, buf, "/8", false);
+    const bool locked = hdzero && s->llock;
     if (fc_ok && fc->speed_kmh.have) {
         fmt_float(buf, sizeof(buf), fc->speed_kmh.value, 0);
-        figure(&r->figures[2], true, buf, "km/h", stale);
+        figure(&r->figures[0], true, buf, "km/h", stale);
+    } else {
+        figure(&r->figures[0], false, "", "km/h", true);
     }
-    /* The control link (kestrel-gnd: RC LQ, "RC --" where the FC shows none). */
+    if (fc_ok && fc->dist_m.have) {
+        const float d = fc->dist_m.value;
+        if (d >= 1000) { fmt_float(buf, sizeof(buf), d / 1000.0f, 2); figure(&r->figures[1], true, buf, "km", stale); }
+        else { fmt_float(buf, sizeof(buf), d, 0); figure(&r->figures[1], true, buf, "m", stale); }
+    }
+    /* The link's dB: the best antenna of a receiver that reports valid. */
+    int margin = -1;
+    if (hdzero) {
+        for (int i = 0; i < 4; i++) {
+            if (!s->rx_valid[i / 2]) continue;
+            const int db = airy_est_margin_db(s->rx_rssi[i]);
+            if (db > margin) margin = db;
+        }
+    }
+    if (margin >= 0) {
+        snprintf(buf, sizeof(buf), "~%d", margin);
+        figure(&r->figures[2], true, buf, "dB", false);
+    }
+    /* The control link (kestrel-gnd: RC, "RC --" where the FC shows none). */
     const bool have_lq = fc_ok && fc->lq_pct.have;
     track(&r->tracks[0], have_lq ? "RC LQ" : "RC --", have_lq, have_lq ? fc->lq_pct.value / 100.0f : 0,
           AIRY_CANOPY_SEGS_MAIN, false, have_lq && stale);
-    track(&r->tracks[1], "VLQ", vlq >= 0, vlq / 8.0f, AIRY_CANOPY_SEGS_THIN, true, false);
+    /* VIDEO: the receiver's video link quality (0..8) on the thin track,
+     * amber from 3, red from 1 (kestrel-gnd's link warning colours). */
+    const int vlq = hdzero && s->vlq >= 0 && s->vlq <= 8 ? s->vlq : -1;
+    track(&r->tracks[1], "VIDEO", vlq >= 0, vlq / 8.0f, AIRY_CANOPY_SEGS_THIN, true, false);
+    if (vlq >= 0) r->tracks[1].link_alert = (uint8_t)(vlq <= 1 ? 2 : vlq <= 3 ? 1 : 0);
+    /* The air unit: frequency, TX power (Betaflight's VTX element, when the
+     * pilot shows it), temperature (estimated from the VTX's level). */
     r->rows[0].shown = true;
     r->rows[0].icon = AIRY_CANOPY_ICON_DRONE;
-    if (hdzero && s->channel[0]) {
-        if (s->channel_mhz > 0) snprintf(buf, sizeof(buf), "VTX %s %dMHz", s->channel, s->channel_mhz);
-        else snprintf(buf, sizeof(buf), "VTX %s", s->channel);
+    if (hdzero && s->channel_mhz > 0) snprintf(buf, sizeof(buf), "VTX %dMHz", s->channel_mhz);
+    else if (hdzero && s->channel[0]) snprintf(buf, sizeof(buf), "VTX %s", s->channel);
+    else snprintf(buf, sizeof(buf), "VTX --");
+    text(&r->rows[0], buf, 0, 0);
+    if (fc_ok && fc->have_vtx_pwr) {
+        snprintf(buf, sizeof(buf), " \xe2\x80\xa2 %s", fc->vtx_pit ? "PIT" : fc->vtx_pwr);
         text(&r->rows[0], buf, 0, 0);
-        if (s->bw_narrow >= 0) text(&r->rows[0], s->bw_narrow ? " \xe2\x80\xa2 NARROW" : " \xe2\x80\xa2 WIDE", 0, 0);
-    } else {
-        text(&r->rows[0], "VTX --", 0, 0);
     }
-    /* Rate, latency, mode, as kestrel-gnd's rate_line words them. No
-     * validated video byte counter or latency measurement exists here. */
+    int vtx_c = 0; bool at_least = false, heat = false;
+    if (hdzero && airy_est_vtx_temp(s->vtx_temp_raw, &vtx_c, &at_least, &heat)) {
+        if (heat) snprintf(buf, sizeof(buf), " \xe2\x80\xa2 HOT");
+        else snprintf(buf, sizeof(buf), " \xe2\x80\xa2 ~%dC%s", vtx_c, at_least ? "+" : "");
+        text(&r->rows[0], buf, heat ? 2 : at_least ? 1 : 0, 0);
+    }
+    /* The video row, as kestrel-gnd's rate_line: rate, latency, mode. */
     r->rows[1].shown = true;
     r->rows[1].icon = AIRY_CANOPY_ICON_GOGGLES;
     const char *mode = airy_diag_video_mode_name(s ? s->cam_mode : -1);
     const bool mode_known = hdzero && s->cam_reported && mode[0] != 'N';
-    snprintf(buf, sizeof(buf), "-- \xe2\x80\xa2 -- \xe2\x80\xa2 %s", mode_known ? mode : "--");
+    if (locked && mode_known) {
+        const int mbps10 = airy_est_mbps10(s->bw_narrow == 1);
+        const int ms = airy_est_latency_ms(airy_est_mode_fps(mode));
+        char lat[16] = "--";
+        if (ms > 0) snprintf(lat, sizeof(lat), "~%dms", ms);
+        snprintf(buf, sizeof(buf), "~%dMbps \xe2\x80\xa2 %s \xe2\x80\xa2 %s", (mbps10 + 5) / 10, lat, mode);
+    } else {
+        snprintf(buf, sizeof(buf), "-- \xe2\x80\xa2 -- \xe2\x80\xa2 %s", mode_known ? mode : "--");
+    }
     text(&r->rows[1], buf, 0, 0);
     /* The right blade's word when the picture is not locked (kestrel: IDLE,
      * the panel dimmed to its idle floor, holding the last readings). */

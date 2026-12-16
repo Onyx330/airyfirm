@@ -1,6 +1,7 @@
 /* AIRYFIRM V4 phase 3 - Betaflight OSD glyph-grid reader. See airy_fc_osd.h. */
 #include "airy_fc_osd.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #define MAX_HITS 4
@@ -86,6 +87,34 @@ void airy_fc_telem_reset(airy_fc_telem_t *t) {
     t->status = AIRY_FC_NO_GRID;
 }
 
+/* Betaflight 4.5.3 osd_warnings.c texts (and the RXLOSS arming flag), with
+ * the Canopy's word for each; the first match of the highest level wins. */
+static const struct { const char *bf, *word; int level; } kWarnings[] = {
+    {"FAIL SAFE", "FAILSAFE", 2},       {"RXLOSS", "RX LOSS", 2},
+    {"CRASH FLIP", "CRASH FLIP", 1},    {"RSSI LOW", "RSSI LOW", 1},
+    {"RSSI DBM", "RSSI LOW", 1},        {"RSNR LOW", "RSNR LOW", 1},
+    {"LINK QUALITY", "RC LINK LOW", 1}, {"CPU OVERLOAD", "CPU OVERLOAD", 1},
+    {"BATT < FULL", "BATT NOT FULL", 1}, {"OVER CAP", "OVER CAP", 1},
+};
+
+/* osdElementVtxChannel: "%c:%s:%s" band letter, channel name, power label,
+ * optionally ":P" (pit) or ":D"; "-:-:-:L" when locked. Returns the label
+ * length (0: not this element). */
+static int vtx_element(const uint16_t *row, int cols, int p, char *label, size_t n, bool *pit) {
+    if (p > 0 && ((row[p - 1] >= 'A' && row[p - 1] <= 'Z') || is_digit(row[p - 1]))) return 0;
+    if (p + 4 >= cols || row[p + 1] != ':') return 0;
+    int q = p + 2, ch = 0;
+    while (q < cols && is_digit(row[q]) && ch < 2) { q++; ch++; }
+    if (!ch || q >= cols || row[q] != ':') return 0;
+    q++;
+    size_t k = 0;
+    while (q < cols && k + 1 < n && row[q] > 0x20 && row[q] < 0x7F && row[q] != ':' && k < 4) label[k++] = (char)row[q++];
+    label[k] = 0;
+    if (!k) return 0;
+    *pit = q + 1 < cols && row[q] == ':' && row[q + 1] == 'P';
+    return (int)k;
+}
+
 static const char *const kModes[] = {"!FS!", "RESC", "HEAD", "ANGL", "HOR", "ATRN", "AIR", "ACRO"};
 
 void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *variant,
@@ -101,7 +130,9 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
     t->fresh = cells && rows > 0 && cols > 0 && grid_at && now >= grid_at && now - grid_at <= AIRY_FC_FRESH_MS;
     t->status = t->fresh ? 0 : AIRY_FC_NO_GRID;
 
-    hits_t volt = {0}, amps = {0}, mah = {0}, rssi = {0}, lq = {0}, alt = {0}, spd = {0}, sats = {0}, fly = {0};
+    hits_t volt = {0}, amps = {0}, mah = {0}, rssi = {0}, lq = {0}, alt = {0}, spd = {0}, sats = {0}, fly = {0}, dist = {0};
+    char pwr[8] = ""; int pwr_hits = 0; bool pwr_amb = false, pit = false;
+    int warn_level = 0; const char *warn = NULL;
     int mode_hits = 0; const char *mode = NULL; bool mode_amb = false;
     bool disarmed = false; int alert = 0;
     if (t->fresh) {
@@ -136,6 +167,15 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
                     q = number_fwd(row, cols, p + 1, &v, &d);
                     if (q > 0 && q < cols && row[q] == BF_SYM_M) add(&alt, v, d);
                     else if (q > 0 && q < cols && row[q] == BF_SYM_FT) add(&alt, v * 0.3048f, d);
+                } else if (c == BF_SYM_HOMEFLAG) {
+                    /* osdFormatDistanceString: m / ft whole, km / mi with 1-2 decimals. */
+                    q = number_fwd(row, cols, p + 1, &v, &d);
+                    if (q > 0 && q < cols) {
+                        if (row[q] == BF_SYM_M && d == 0) add(&dist, v, 0);
+                        else if (row[q] == BF_SYM_FT && d == 0) add(&dist, v * 0.3048f, 0);
+                        else if (row[q] == BF_SYM_KM && d >= 1) add(&dist, v * 1000.0f, 0);
+                        else if (row[q] == BF_SYM_MILES && d >= 1) add(&dist, v * 1609.344f, 0);
+                    }
                 } else if (c == BF_SYM_SPEED) {
                     q = number_fwd(row, cols, p + 1, &v, &d);
                     if (q > 0 && q < cols && d == 0 && row[q] == BF_SYM_KPH) add(&spd, v, 0);
@@ -155,6 +195,20 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
                     if (word_at(row, cols, p, "DISARMED") && bounded(row, cols, p, 8)) disarmed = true;
                     if (word_at(row, cols, p, "LOW BATTERY")) alert = alert > 1 ? alert : 1;
                     if (word_at(row, cols, p, "LAND NOW")) alert = 2;
+                    for (unsigned k = 0; k < sizeof(kWarnings) / sizeof(kWarnings[0]); k++) {
+                        if (kWarnings[k].level > warn_level && word_at(row, cols, p, kWarnings[k].bf) &&
+                            bounded(row, cols, p, (int)strlen(kWarnings[k].bf))) {
+                            warn_level = kWarnings[k].level;
+                            warn = kWarnings[k].word;
+                        }
+                    }
+                    char label[8]; bool is_pit = false;
+                    if (c != '!' && vtx_element(row, cols, p, label, sizeof(label), &is_pit)) {
+                        if (pwr_hits && strcmp(pwr, label)) pwr_amb = true;
+                        memcpy(pwr, label, sizeof(pwr));
+                        pit = is_pit;
+                        pwr_hits++;
+                    }
                     for (unsigned k = 0; k < sizeof(kModes) / sizeof(kModes[0]); k++) {
                         const int len = (int)strlen(kModes[k]);
                         if (word_at(row, cols, p, kModes[k]) && bounded(row, cols, p, len)) {
@@ -226,6 +280,23 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
         if (t->have_mode && now - t->mode_at > AIRY_FC_HOLD_MS) t->have_mode = false;
     }
     (void)mode_hits;
+    ok = single(&dist, &v, &t->ambiguous); update(&t->dist_m, ok, v, 0, 200000, now);
+    if (pwr_hits && !pwr_amb) {
+        /* A numeric label is the mW of the VTX table ("25", "200"); else as written ("MAX"). */
+        bool numeric = true;
+        for (const char *c = pwr; *c; c++) if (*c < '0' || *c > '9') numeric = false;
+        snprintf(t->vtx_pwr, sizeof(t->vtx_pwr), numeric ? "%smW" : "%s", pwr);
+        t->have_vtx_pwr = true; t->vtx_pit = pit; t->vtx_pwr_at = now;
+    } else {
+        if (pwr_amb) t->ambiguous++;
+        if (t->have_vtx_pwr && now - t->vtx_pwr_at > AIRY_FC_HOLD_MS) t->have_vtx_pwr = t->vtx_pit = false;
+    }
+    if (warn) {
+        t->warn_level = warn_level; t->warn_at = now;
+        snprintf(t->warn, sizeof(t->warn), "%s", warn);
+    } else if (t->warn_level && now - t->warn_at > AIRY_FC_HOLD_MS) {
+        t->warn_level = 0; t->warn[0] = 0;
+    }
     if (disarmed) { t->disarmed = true; t->disarmed_at = now; }
     else if (t->disarmed && now - t->disarmed_at > AIRY_FC_HOLD_MS) t->disarmed = false;
     if (alert) { t->batt_alert = alert; t->alert_at = now; }

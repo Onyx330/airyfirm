@@ -144,6 +144,45 @@ static void test_variants(void) {
     assert(t.cell_v.have && near(t.cell_v.value, 4.12f));
 }
 
+/* Phase 4: home distance, the VTX element's power, Betaflight's warnings. */
+static void test_phase4(void) {
+    airy_fc_telem_t t;
+    airy_fc_telem_reset(&t);
+    clear();
+    sym(15, 1, BF_SYM_HOMEFLAG); put(15, 2, "120"); sym(15, 5, BF_SYM_M);
+    put(17, 42, "R:1:25");
+    put(10, 20, "FAIL SAFE");
+    put(12, 21, "DISARMED");
+    parse(&t, "BTFL", 1000, 1000);
+    assert(t.dist_m.have && near(t.dist_m.value, 120));
+    assert(t.have_vtx_pwr && !strcmp(t.vtx_pwr, "25mW") && !t.vtx_pit);
+    assert(t.warn_level == 2 && !strcmp(t.warn, "FAILSAFE") && t.disarmed);
+    /* km with decimals; a label that is not a number; pit mode. */
+    clear();
+    sym(15, 1, BF_SYM_HOMEFLAG); put(15, 2, "1.25"); sym(15, 6, BF_SYM_KM);
+    put(17, 40, "F:4:MAX:P");
+    put(10, 20, "RSSI LOW");
+    parse(&t, "BTFL", 1200, 1200);
+    assert(near(t.dist_m.value, 1250) && !strcmp(t.vtx_pwr, "MAX") && t.vtx_pit);
+    assert(t.warn_level == 1 && !strcmp(t.warn, "RSSI LOW"));
+    /* No fix ("<flag>-"), locked VTX ("-:-:-:L"), words inside other words. */
+    clear();
+    sym(15, 1, BF_SYM_HOMEFLAG); put(15, 2, "-");
+    put(17, 40, "-:-:-:L");
+    put(10, 20, "NOFAIL SAFETY");
+    put(11, 1, "ACRO:12:AB");                             /* not a band letter: a word */
+    parse(&t, "BTFL", 1300, 1300);                        /* held from the last grid */
+    assert(t.dist_m.have && t.have_vtx_pwr && t.warn_level == 1);
+    parse(&t, "BTFL", 4000, 4000);                        /* past the hold */
+    assert(!t.dist_m.have && !t.have_vtx_pwr && !t.vtx_pit && t.warn_level == 0 && !t.warn[0]);
+    /* Two different VTX elements: ambiguous, not used. */
+    clear();
+    put(17, 1, "R:1:25"); put(17, 40, "R:1:200");
+    const uint32_t amb = t.ambiguous;
+    parse(&t, "BTFL", 5000, 5000);
+    assert(!t.have_vtx_pwr && t.ambiguous == amb + 1);
+}
+
 static void test_bounds(void) {
     airy_fc_telem_t t;
     airy_fc_telem_reset(&t);
@@ -171,6 +210,7 @@ int main(void) {
     test_blink_hold();
     test_ambiguous_and_garbage();
     test_variants();
+    test_phase4();
     test_bounds();
     puts("FC OSD reader (Betaflight 4.5.3 formats): PASS");
     return 0;
