@@ -299,9 +299,11 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         /* Phase 4: full Canopy is the only HUD. Betaflight's own OSD is drawn
          * blank while the Canopy reads it (BTFL reported): its grid is still
          * parsed, and its warnings move to the left wing's state slot. Any
-         * other FC (INAV, ArduPilot...) cannot be read, so its OSD stays. */
+         * other FC (INAV, ArduPilot...) cannot be read, so its OSD stays.
+         * So do Betaflight's own full screens (stick menu, post-flight
+         * statistics, boot): the pilot must see them, the Canopy cannot. */
         const bool hide_fc = !studio && !g_setting.airy.canopy_hybrid && show_l &&
-                             fc.status != AIRY_FC_UNSUPPORTED && camera_video_is_reported();
+                             fc.status != AIRY_FC_UNSUPPORTED && camera_video_is_reported() && !fc.fc_screen;
         osd_fc_set_hidden(hide_fc);
         airy_canopy_view_show(i, ratio43, &l, show_l, &r, show_r, 1.0f,
                               (uint8_t)layout->panel[0].opacity, (uint8_t)layout->panel[1].opacity);

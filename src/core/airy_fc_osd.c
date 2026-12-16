@@ -135,11 +135,13 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
     int warn_level = 0; const char *warn = NULL;
     int mode_hits = 0; const char *mode = NULL; bool mode_amb = false;
     bool disarmed = false; int alert = 0;
+    int text_cells = 0;
     if (t->fresh) {
         for (int r = 0; r < rows; r++) {
             const uint16_t *row = cells + (size_t)r * cols;
             for (int p = 0; p < cols; p++) {
                 const uint16_t c = row[p];
+                if ((c >= 'A' && c <= 'Z') || is_digit(c)) text_cells++;
                 float v; int d, q;
                 if (c >= BF_SYM_BATT_FULL && c <= BF_SYM_MAIN_BATT) {
                     q = number_fwd(row, cols, p + 1, &v, &d);
@@ -237,7 +239,9 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
         else if (IS_PACK(0)) { pack = volt.v[0]; have_pack = true; }
     } else if (volt.n == 2) {
         const int lo = volt.v[0] <= volt.v[1] ? 0 : 1, hi = 1 - lo;
-        if (IS_CELL(lo) && IS_PACK(hi) && volt.v[hi] > volt.v[lo]) {
+        /* A pack is a whole number of cells, two or more (1S shows one
+         * reading twice): two cell-sized readings are not a pair. */
+        if (IS_CELL(lo) && IS_PACK(hi) && volt.v[hi] >= 1.5f * volt.v[lo]) {
             cell = volt.v[lo]; have_cell = true;
             pack = volt.v[hi]; have_pack = true;
         } else if (volt.v[0] == volt.v[1] && volt.dec[0] == volt.dec[1]) {
@@ -297,6 +301,11 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
     } else if (t->warn_level && now - t->warn_at > AIRY_FC_HOLD_MS) {
         t->warn_level = 0; t->warn[0] = 0;
     }
+    /* A fresh grid with text and none of the live elements (a stats line
+     * can end in the mAh symbol, so mAh does not count as live). */
+    const int live = volt.n + amps.n + rssi.n + lq.n + alt.n + spd.n + sats.n + fly.n + dist.n + mode_hits + pwr_hits;
+    if (t->fresh && live == 0 && text_cells >= AIRY_FC_SCREEN_TEXT) { t->fc_screen = true; t->fc_screen_at = now; }
+    else if (t->fc_screen && now - t->fc_screen_at > AIRY_FC_HOLD_MS) t->fc_screen = false;
     if (disarmed) { t->disarmed = true; t->disarmed_at = now; }
     else if (t->disarmed && now - t->disarmed_at > AIRY_FC_HOLD_MS) t->disarmed = false;
     if (alert) { t->batt_alert = alert; t->alert_at = now; }

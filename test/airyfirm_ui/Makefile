@@ -37,6 +37,9 @@ test_link_estimate: test_link_estimate.c ../../src/core/airy_link_estimate.c
 fuzz_canopy: fuzz_canopy.c ../../src/core/airy_canopy_bind.c ../../src/core/airy_link_estimate.c ../../src/core/airy_fc_osd.c ../../src/core/airy_metrics.c ../../src/core/airy_diag.c $(CANOPY_SRC)
 	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -lm -pthread -o $@
 
+fuzz_stateful: fuzz_stateful.c ../../src/core/airy_canopy_bind.c ../../src/core/airy_link_estimate.c ../../src/core/airy_fc_osd.c ../../src/core/airy_metrics.c ../../src/core/airy_diag.c $(CANOPY_SRC)
+	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -lm -pthread -o $@
+
 bench_canopy: bench_canopy.c ../../src/core/airy_canopy_bind.c ../../src/core/airy_link_estimate.c ../../src/core/airy_fc_osd.c ../../src/core/airy_metrics.c ../../src/core/airy_diag.c $(CANOPY_SRC)
 	$(CC) $(CFLAGS) -O2 -Wno-sign-compare $(INCLUDES) $^ -lm -pthread -o $@
 
@@ -56,4 +59,4 @@ run: all
 	python3 test_menu_structure.py
 
 clean:
-	rm -f test_profiles test_themes test_diag test_v3 test_canopy_projection test_canopy_bind test_fc_osd test_link_estimate fuzz_canopy bench_canopy canopy_render
+	rm -f test_profiles test_themes test_diag test_v3 test_canopy_projection test_canopy_bind test_fc_osd test_link_estimate fuzz_canopy fuzz_stateful bench_canopy canopy_render

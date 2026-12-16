@@ -204,6 +204,78 @@ static void test_bounds(void) {
     airy_fc_osd_parse(&grid[0][0], ROWS, COLS, "BTFL", 5000, 5000, NULL);
 }
 
+/* Betaflight's own full screens keep its OSD visible: the stick menu
+ * (cms.c: cleared, "-- MAIN --" or the quick menu, '>' cursor, values right
+ * aligned), the post-flight statistics (osd.c osdRefreshStats: cleared,
+ * "--- STATS ---", label : value, mAh with its symbol), the boot screen. The
+ * flight screen, the 0.5 s "ARMED" and a blank grid are not. */
+static void test_fc_screens(void) {
+    airy_fc_telem_t t;
+    airy_fc_telem_reset(&t);
+    clear();
+    put(3, 18, "-- MAIN --");
+    put(4, 18, ">PROFILE");  put(5, 19, "FEATURES"); put(6, 19, "OSD");
+    put(7, 19, "FC&FIRMWARE"); put(8, 19, "MISC");  put(9, 19, "SAVE/EXIT");
+    parse(&t, "BTFL", 1000, 1000);
+    assert(t.fc_screen);
+    clear();
+    put(2, 18, "QUICK MENU"); put(4, 18, ">VTX BAND"); put(4, 40, "R"); put(5, 19, "VTX CHAN"); put(5, 40, "1");
+    parse(&t, "BTFL", 1100, 1100);
+    assert(t.fc_screen && t.fc_screen_at == 1100);
+
+    /* Back to the flight screen: Betaflight's OSD goes after the hold. */
+    clear();
+    betaflight_screen();
+    parse(&t, "BTFL", 1200, 1200);
+    assert(t.fc_screen);                       /* held */
+    parse(&t, "BTFL", 2800, 2800);
+    assert(!t.fc_screen);
+
+    clear();
+    put(4, 18, "--- STATS ---");
+    put(6, 12, "MIN BATTERY"); put(6, 30, ":"); put(6, 32, "14.80"); sym(6, 37, BF_SYM_VOLT);
+    put(7, 12, "USED MAH"); put(7, 30, ":"); put(7, 32, "1250"); sym(7, 36, BF_SYM_MAH);
+    put(8, 12, "MAX ALTITUDE"); put(8, 30, ":"); put(8, 32, "42.0"); sym(8, 36, BF_SYM_M);
+    parse(&t, "BTFL", 3000, 3000);
+    assert(t.fc_screen);
+    airy_fc_telem_reset(&t);
+
+    clear();
+    put(9, 22, "ARMED");
+    parse(&t, "BTFL", 1000, 1000);
+    assert(!t.fc_screen);
+    clear();
+    parse(&t, "BTFL", 1100, 1100);
+    assert(!t.fc_screen);
+    /* A stale grid is not a screen (and not live either). */
+    put(3, 18, "-- MAIN --"); put(4, 18, ">PROFILE");
+    parse(&t, "BTFL", 1000, 5000);
+    assert(!t.fc_screen);
+    /* Only Betaflight's. */
+    parse(&t, "INAV", 6000, 6000);
+    assert(!t.fc_screen);
+    puts("fc screens (menu, stats, boot) keep Betaflight's OSD: PASS");
+}
+
+/* Two cell readings at once (a torn frame, an OSD being edited) are not a
+ * cell and a pack: a pack is a whole number of cells, at least two. */
+static void test_two_cells(void) {
+    airy_fc_telem_t t;
+    airy_fc_telem_reset(&t);
+    clear();
+    sym(1, 1, BF_SYM_BATT_FULL + 2); put(1, 2, "3.97"); sym(1, 6, BF_SYM_VOLT);
+    sym(9, 1, BF_SYM_BATT_FULL + 2); put(9, 2, "3.98"); sym(9, 6, BF_SYM_VOLT);
+    parse(&t, "BTFL", 1000, 1000);
+    assert(!t.pack_v.have && !t.cell_v.have);
+    /* 2S: 7.96 V and 3.98 V is a pair. */
+    clear();
+    sym(1, 1, BF_SYM_BATT_FULL + 2); put(1, 2, "7.96"); sym(1, 6, BF_SYM_VOLT);
+    sym(9, 1, BF_SYM_BATT_FULL + 2); put(9, 2, "3.98"); sym(9, 6, BF_SYM_VOLT);
+    parse(&t, "BTFL", 1100, 1100);
+    assert(t.pack_v.have && near(t.pack_v.value, 7.96f) && t.cell_v.have && near(t.cell_v.value, 3.98f));
+    puts("two cell readings are not a pack: PASS");
+}
+
 int main(void) {
     test_full_screen();
     test_unsupported_and_stale();
@@ -211,6 +283,8 @@ int main(void) {
     test_ambiguous_and_garbage();
     test_variants();
     test_phase4();
+    test_fc_screens();
+    test_two_cells();
     test_bounds();
     puts("FC OSD reader (Betaflight 4.5.3 formats): PASS");
     return 0;

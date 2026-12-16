@@ -31,6 +31,7 @@
 
 #define AIRY_FC_HOLD_MS 1500
 #define AIRY_FC_FRESH_MS 2000
+#define AIRY_FC_SCREEN_TEXT 8    /* letters/digits that make a text-only grid a Betaflight screen */
 
 /* Betaflight 4.5.3 src/main/drivers/osd_symbols.h */
 #define BF_SYM_RSSI 0x01
@@ -78,6 +79,11 @@ typedef struct {
     bool have_vtx_pwr; char vtx_pwr[8]; uint64_t vtx_pwr_at;  /* OSD_VTX_CHANNEL power label */
     bool vtx_pit;                            /* that element's 'P' (pit mode) */
     int warn_level; char warn[16]; uint64_t warn_at;          /* Betaflight warning, 1 warn 2 crit */
+    /* Betaflight's own full screens: the stick menu (CMS), the post-flight
+     * statistics, the boot screen. Betaflight clears the screen for them and
+     * draws text only, none of the live elements. The Canopy cannot read
+     * them, so Betaflight's OSD must stay visible while one is up. */
+    bool fc_screen; uint64_t fc_screen_at;
 } airy_fc_telem_t;
 
 void airy_fc_telem_reset(airy_fc_telem_t *t);

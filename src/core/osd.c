@@ -4,6 +4,7 @@
 #include <limits.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1525,11 +1526,13 @@ void osd_signal_update() {
  *                               re-sent several times a second
  *   AIRY_CANOPY_EMU_CHAOS       also cycles every 4 s through: normal, FC
  *                               silent (stale grid), INAV variant, garbage
- *                               cells, blank grid, warnings, video lost. */
+ *                               cells, blank grid, warnings, video lost,
+ *                               Betaflight's stick menu (CMS).
+ *   AIRY_CANOPY_EMU_FC_MENU     Betaflight's stick menu stays open. */
 static bool emu_mock_silent;
 static int emu_chaos_phase(void) {
     if (!getenv("AIRY_CANOPY_EMU_CHAOS")) return 0;
-    return (int)((time(NULL) / 4) % 8);
+    return (int)((time(NULL) / 4) % 9);
 }
 
 void osd_inject_mock_fc(void) {
@@ -1569,7 +1572,17 @@ void osd_inject_mock_fc(void) {
     const int speed = dynamic ? (int)((n * 3) % 141) : 58;
     const int lq = dynamic ? 60 + (int)(n % 40) : 99;
     const int dist = dynamic ? (int)((n * 11) % 2500) : 120;
-    if (phase != 5) {
+    /* Betaflight's CMS (cms.c): the screen cleared, its pages text only. */
+    const bool menu = phase == 8 || getenv("AIRY_CANOPY_EMU_FC_MENU");
+    if (menu) {
+        PUT(3, 20, "-- MAIN --");
+        PUT(5, 19, ">PROFILE");
+        PUT(6, 20, "FEATURES");
+        PUT(7, 20, "OSD");
+        PUT(8, 20, "FC&FIRMWARE");
+        PUT(9, 20, "MISC");
+        PUT(10, 20, "SAVE/EXIT");
+    } else if (phase != 5) {
         // ---- top row: pack voltage / timer / link ----
         snprintf(b, sizeof(b), "\x92%.1f\x06", cell * 4); PUT(0, 1, b);   // SYM_BATT_4 main battery SYM_VOLT
         snprintf(b, sizeof(b), "\x9c%02d:%02d", fly / 60, fly % 60); PUT(0, 22, b);   // SYM_FLY_M timer
@@ -1618,7 +1631,9 @@ void osd_emu_mock_stream(void) {
 }
 #endif
 
-static volatile bool fc_osd_hidden;
+/* Written by the main loop, read by thread_osd: atomic (ThreadSanitizer,
+ * stability round 2), not just volatile. */
+static atomic_bool fc_osd_hidden;
 
 bool osd_fc_hidden(void) { return fc_osd_hidden; }
 
