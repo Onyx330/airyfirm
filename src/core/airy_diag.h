@@ -10,6 +10,8 @@
  *  - Analog RSSI is the raw GPADC reading in mV.
  *  - Fan is the commanded speed level, not measured RPM.
  *  - Video mode is the mode reported by the VTX, not a measured frame rate.
+ *  - RX Mbps is unavailable: the receiver interface exposes no video byte counter.
+ *  - DVR BR is a recording configuration preset, not measured RF/payload bitrate.
  * Missing or out-of-range values are printed as N/A. */
 
 #include <stdbool.h>
@@ -62,6 +64,8 @@ typedef struct {
     bool rec_ts;
     int bitrate_scale; /* setting enum, -1 unknown */
     long sd_free_mb;   /* -1 unknown */
+    int channel_mhz; /* configured table lookup, 0 unknown */
+    bool record_osd, fan_auto;
 } airy_diag_snapshot_t;
 
 #define AIRY_DIAG_TEMP_UNKNOWN (-2147483647 - 1)

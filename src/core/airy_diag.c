@@ -115,11 +115,11 @@ static void fmt_fan(const airy_diag_snapshot_t *s, char *b, size_t n) {
 
 static const char *bitrate_name(int scale) {
     switch (scale) {
-    case 0: return "BR Normal"; /* setting_record_bitrate_scale_t */
-    case 1: return "BR Half";
-    case 2: return "BR Quarter";
-    case 3: return "BR High";
-    case 4: return "BR Max";
+    case 0: return "DVR BR Normal"; /* setting_record_bitrate_scale_t, not a measurement */
+    case 1: return "DVR BR Half";
+    case 2: return "DVR BR Quarter";
+    case 3: return "DVR BR High";
+    case 4: return "DVR BR Max";
     default: return "N/A";
     }
 }
@@ -169,6 +169,9 @@ int airy_diag_format(const airy_diag_snapshot_t *s, airy_diag_level_t level,
 
     /* Advanced: raw detail. */
     if (hdz) {
+        /* DM5680 status/OSD packets expose no video-payload byte counter.
+         * Neither link quality, SetBR's mode nor VENC output measures RX Mbps. */
+        line(&w, "RX Mbps N/A (no counter)");
         line(&w, "RX0 %s RX1 %s | STAT 0x%02X", s->rx_valid[0] ? "OK" : "--",
              s->rx_valid[1] ? "OK" : "--", s->rx_stat);
         /* Only a mode the VTX actually reported over a live link; before the

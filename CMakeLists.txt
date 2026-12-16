@@ -112,7 +112,7 @@ endif()
 # before a source file was added will not see it (undefined references at
 # link). Touching this file forces existing trees to re-run cmake on the
 # next make. (Last touched for: AIRYFIRM FPGA and DVR lifecycle helpers.)
-file(GLOB SRC_FILES_CORE   "src/core/*.c" "src/core/*.h")
+file(GLOB SRC_FILES_CORE   "src/core/*.c" "src/core/*.h") # Includes Canopy GPL-3 projection module.
 file(GLOB SRC_FILES_DRIVER "src/driver/*.c" "src/driver/*.h")
 file(GLOB SRC_FILES_FONTS  "src/fonts/*.c" "src/fonts/*.h")
 file(GLOB SRC_FILES_UI   "src/ui/*.c" "src/ui/*.h")
@@ -167,6 +167,20 @@ else()
 endif()
 
 add_executable(${PROJECT_NAME} ${SRC_FILES})
+# Diagnostics identity describes this binary, not the installed device image.
+execute_process(COMMAND git rev-parse --short=12 HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    OUTPUT_VARIABLE AIRY_BUILD_SHA OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT AIRY_BUILD_SHA)
+    set(AIRY_BUILD_SHA "unknown")
+endif()
+execute_process(COMMAND git status --porcelain WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    OUTPUT_VARIABLE AIRY_BUILD_CHANGES ERROR_QUIET)
+if(AIRY_BUILD_CHANGES)
+    string(APPEND AIRY_BUILD_SHA "-dirty")
+endif()
+string(TIMESTAMP AIRY_BUILD_UTC "%Y-%m-%dT%H:%M:%SZ" UTC)
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    AIRY_BUILD_COMMIT="${AIRY_BUILD_SHA}" AIRY_BUILD_TIME="${AIRY_BUILD_UTC}")
 if(AIRYFIRM_ENABLE_NO_OSD)
     target_compile_definitions(${PROJECT_NAME} PRIVATE AIRYFIRM_ENABLE_NO_OSD=1)
 endif()

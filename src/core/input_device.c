@@ -55,6 +55,7 @@
 #include "ui/ui_main_menu.h"
 #include "ui/ui_osd_element_pos.h"
 #include "ui/ui_porting.h"
+#include "ui/airy_diag_studio.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Tune channel on video mode
@@ -606,6 +607,7 @@ void roller_down(void);
 
 void btn_press(void) // long press left key
 {
+    if (g_init_done == 1 && airy_studio_input(AV3_BACK)) return;
     LOGI("btn_press (%d)", g_app_state);
     if (g_scanning || (g_init_done != 1)) // no long pree Enter before done with init
         return;
@@ -668,6 +670,7 @@ void btn_press(void) // long press left key
 
 void btn_click(void) // short press enter key
 {
+    if (g_init_done == 1 && airy_studio_input(AV3_CLICK)) return;
     LOGI("btn_click (%d)", g_app_state);
     if (g_init_done != 1) // no short pree Enter before done with init
         return;
@@ -723,6 +726,7 @@ void btn_click(void) // short press enter key
 }
 
 void rbtn_click(right_button_t click_type) {
+    if (g_init_done == 1 && airy_studio_input(click_type == RIGHT_CLICK ? AV3_FUNC : -1)) return;
     if (g_init_done != 1)
         return;
 
@@ -810,6 +814,7 @@ void rbtn_click(right_button_t click_type) {
 }
 
 void roller_up(void) {
+    if (g_init_done == 1 && airy_studio_input(AV3_UP)) return;
     LOGI("roller up (%d)", g_app_state);
 
     if (g_scanning)
@@ -845,6 +850,7 @@ void roller_up(void) {
 }
 
 void roller_down(void) {
+    if (g_init_done == 1 && airy_studio_input(AV3_DOWN)) return;
     LOGI("roller down (%d)", g_app_state);
 
     if (g_scanning)

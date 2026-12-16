@@ -3,7 +3,7 @@
 #include "core/settings.h"
 
 static const char *const profile_names[AIRY_PROFILE_COUNT] = {
-    "Freestyle", "Race", "Clean", "Custom"};
+    "Freestyle", "Race", "Clean", "Custom", "AIRY CANOPY"};
 
 const char *airy_profile_name(airy_profile_t profile) {
     if (profile < 0 || profile >= AIRY_PROFILE_COUNT)
@@ -51,6 +51,8 @@ static airy_vis_t preset(airy_profile_t profile, int element) {
         default:
             return AIRY_VIS_HIDE;
         }
+    case AIRY_PROFILE_CANOPY:
+        return AIRY_VIS_HIDE; /* Preserve critical warnings; Canopy draws its own read-only HUD. */
     case AIRY_PROFILE_CLEAN:
         /* Voltage stays available while a battery warning is active. */
         return element == OSD_GOGGLE_BATTERY_VOLTAGE ? AIRY_VIS_WARN_ONLY : AIRY_VIS_HIDE;

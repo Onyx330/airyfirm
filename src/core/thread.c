@@ -1,4 +1,5 @@
 #include "thread.h"
+#include "core/airy_metrics.h"
 
 #include <assert.h>
 #include <pthread.h>
@@ -27,6 +28,7 @@
 #include "core/settings.h"
 #include "driver/dm5680.h"
 #include "driver/hardware.h"
+#include "driver/fans.h"
 #include "driver/it66021.h"
 #include "driver/nct75.h"
 #include "driver/rtc6715.h"
@@ -246,6 +248,7 @@ static void *thread_peripheral(void *ptr) {
                 g_temperature.right = nct_read_temperature(NCT_RIGHT);
 #endif
                 dvr_update_status();
+                airy_metrics_sensor(g_temperature.top,fan_speed.top,battery_get_millivolts(false),g_temperature.is_overheat);
                 // Keep the cached free-space figure current while a card is
                 // mounted: rolling recording holds the card near its low-water
                 // mark, and every other refresh site fires only on insertion or
@@ -281,6 +284,8 @@ static void *thread_peripheral(void *ptr) {
             g_source_info.hdmi_in_status = g_hw_stat.hdmiin_valid;
 
             g_latency_locked = (bool)Get_VideoLatancy_status();
+            airy_metrics_sample(g_app_state==APP_STATE_VIDEO && g_source_info.source==SOURCE_HDZERO,
+                                link_quality,g_latency_locked,airy_mono_ms());
             check_source_signal(record_vtmg_change);
             record_vtmg_change = 0;
 

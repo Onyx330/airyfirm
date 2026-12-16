@@ -1,4 +1,5 @@
 #include "msp_displayport.h"
+#include "airy_metrics.h"
 
 #include <log/log.h>
 #include <stdatomic.h>
@@ -130,9 +131,10 @@ void recive_one_frame(uint8_t *uart_buf, uint8_t uart_buf_len) {
             crc0 ^= rx;
             crc1 = crc8tab[crc1 ^ rx];
             length = rx;
-            if (length >= 64)
+            if (length >= 64) {
+                airy_metrics_osd(2);
                 rx_state = RX_HEADER0;
-            else if (length == 0)
+            } else if (length == 0)
                 rx_state = RX_CRC0;
             else {
                 if (function)
@@ -169,6 +171,7 @@ void recive_one_frame(uint8_t *uart_buf, uint8_t uart_buf_len) {
             if (rx == crc0) {
                 rx_state = RX_CRC1;
             } else {
+                airy_metrics_osd(1);
                 rx_state = RX_HEADER0;
 #if 0
 					for(int i=0; i<10;i++)
@@ -183,8 +186,11 @@ void recive_one_frame(uint8_t *uart_buf, uint8_t uart_buf_len) {
 
         case RX_CRC1:
             if (rx == crc1) {
+                airy_metrics_osd(0);
                 parser_rx(function, index, rx_buf);
                 last_rcv_seconds0 = time_s();
+            } else {
+                airy_metrics_osd(1);
             }
             rx_state = RX_HEADER0;
             break;
@@ -374,6 +380,7 @@ void parser_config(uint8_t *rx_buf) {
     // Publish together, after parsing; readers never block UART/font processing.
     atomic_store(&camera_video, (unsigned int)detected_mode | (detected_is_43 << 8));
     atomic_store(&camera_video_reported, true);
+    airy_metrics_config(detected_mode,detected_is_43,fontType,fc_variant,vtxTempInfo,vtxType,vtxVersion,vtxFcLock);
 }
 
 /*
@@ -411,6 +418,7 @@ void parser_osd(uint8_t row, uint8_t *rx_buf) {
         clear_screen();
 
     resolution_last = osd_resolution;
+    airy_metrics_grid(osd_resolution);
     row_last = row;
 
     row &= 0x1f;

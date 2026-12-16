@@ -141,6 +141,7 @@ static void test_migration_and_persistence(void) {
     assert(!s.diag_enabled);
     assert(s.diag_level == AIRY_DIAG_COMPACT);
     assert(s.diag_pos == AIRY_DIAG_POS_TOP_RIGHT);
+    assert(s.canopy_hybrid); /* Original FC OSD remains primary by default. */
 
     /* Round trip. */
     assert(airy_settings_put_profile(&s, AIRY_PROFILE_RACE, ini));
@@ -148,10 +149,12 @@ static void test_migration_and_persistence(void) {
     assert(airy_settings_put_diag_enabled(&s, true, ini));
     assert(airy_settings_put_diag_level(&s, AIRY_DIAG_ADVANCED, ini));
     assert(airy_settings_put_diag_pos(&s, AIRY_DIAG_POS_BOTTOM_LEFT, ini));
+    assert(ini_putl("airy", "canopy_hybrid", 1, ini));
     airy_setting_t r;
     airy_settings_load(&r, ini); /* "restart" */
     assert(r.profile == AIRY_PROFILE_RACE && r.theme == AIRY_THEME_WHITE && r.diag_enabled &&
            r.diag_level == AIRY_DIAG_ADVANCED && r.diag_pos == AIRY_DIAG_POS_BOTTOM_LEFT);
+    assert(r.canopy_hybrid);
 
     /* Unrelated settings untouched. */
     assert(ini_getl("osd", "embedded_mode", -1, ini) == 1);
@@ -171,7 +174,7 @@ static void test_migration_and_persistence(void) {
 }
 
 static void test_invalid_stored_values(void) {
-    write_file("[airy]\nprofile=7\ntheme=-3\ndiag=5\ndiag_level=9\ndiag_pos=4\n[osd]\norbit=2\n");
+    write_file("[airy]\nprofile=7\ntheme=-3\ndiag=5\ndiag_level=9\ndiag_pos=4\ncanopy_hybrid=2\n[osd]\norbit=2\n");
     airy_setting_t s;
     airy_settings_load(&s, ini);
     assert(s.profile == AIRY_PROFILE_CUSTOM);
@@ -179,6 +182,7 @@ static void test_invalid_stored_values(void) {
     assert(!s.diag_enabled); /* only an explicit 1 enables */
     assert(s.diag_level == AIRY_DIAG_COMPACT);
     assert(s.diag_pos == AIRY_DIAG_POS_TOP_RIGHT);
+    assert(s.canopy_hybrid); /* corrupted mode keeps original FC OSD priority */
     /* One bad key does not disturb a good one. */
     write_file("[airy]\nprofile=garbage\ntheme=4\n");
     airy_settings_load(&s, ini);

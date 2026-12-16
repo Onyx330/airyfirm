@@ -1,4 +1,5 @@
 #include "dm5680.h"
+#include "core/airy_metrics.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -300,6 +301,7 @@ void DM5680_req_ver() {
 }
 
 void DM5680_get_ver(uint8_t sel, uint8_t *payload) {
+    airy_metrics_rx(sel ? 1 : 0, 2, payload + 2, airy_mono_ms());
     rx_status_t *rx_status_ptr = sel ? (&rx_status[1]) : (&rx_status[0]);
     rx_status_ptr->rx_ver = payload[2];
 }
@@ -425,6 +427,7 @@ void DM5680_get_rssi(uint8_t sel, uint8_t *payload) {
 
     crc = payload[2] + payload[3] + payload[4] + payload[5];
     if (crc == payload[6]) {
+        airy_metrics_rx(sel ? 1 : 0, 0, payload + 2, airy_mono_ms());
         filter_rssi(&rx_status_ptr->rx_rssi[0], payload[2], &avg_buf[sel * 20]);
         filter_rssi(&rx_status_ptr->rx_rssi[1], payload[3], &avg_buf[sel * 20 + 10]);
         rx_status_ptr->rx_DLQ = payload[4];
@@ -449,6 +452,7 @@ void DM5680_get_vtxinfo(uint8_t sel, uint8_t *payload) {
     rx_status_t *rx_status_ptr = sel ? &rx_status[1] : &rx_status[0];
     uint8_t crc = payload[2] + payload[3] + payload[4];
     if (crc == payload[5]) {
+        airy_metrics_rx(sel ? 1 : 0, 3, payload + 2, airy_mono_ms());
         rx_status_ptr->rx_vtx_type = payload[2];
         rx_status_ptr->rx_vtx_ver = payload[3];
         rx_status_ptr->rx_vtx_stat = payload[4];
@@ -469,11 +473,13 @@ void DM5680_clear_vldflg() {
 }
 
 void DM5680_get_vldflg(uint8_t sel, uint8_t *payload) {
+    airy_metrics_rx(sel ? 1 : 0, 1, payload + 2, airy_mono_ms());
     rx_status_t *rx_status_ptr = sel ? &rx_status[1] : &rx_status[0];
     rx_status_ptr->rx_valid = payload[2];
 }
 
 void DM5680_get_regval(uint8_t sel, uint8_t *payload) {
+    airy_metrics_rx(sel ? 1 : 0, 4, payload + 2, airy_mono_ms());
     rx_status_t *rx_status_ptr = sel ? &rx_status[1] : &rx_status[0];
     rx_status_ptr->rx_regval = payload[2];
 }

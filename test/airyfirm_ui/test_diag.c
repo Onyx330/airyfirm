@@ -69,12 +69,38 @@ static void test_levels(void) {
     assert(strstr(st, "IN 16.24V"));
     assert(strstr(ad, "VIDEO 540p90 (VTX reported)"));
     assert(strstr(ad, "STAT 0x11"));
-    assert(strstr(ad, "REC OFF TS BR Normal | SD FREE 12000MB"));
+    assert(strstr(ad, "REC OFF TS DVR BR Normal | SD FREE 12000MB"));
+    assert(strstr(ad, "RX Mbps N/A (no counter)"));
     assert_honest(c);
     assert_honest(st);
     assert_honest(ad);
     /* VTX temperature is a level, never degrees. */
     assert(!strstr(c, "TEMP 3C") && !strstr(c, "°"));
+}
+
+static void test_rx_bitrate_unavailable(void) {
+    airy_diag_snapshot_t s;
+    char t[512];
+    /* A strong link, a different RF mode or recording preset must never
+     * turn telemetry/control traffic into a measured video bitrate. */
+    for (int scale = 0; scale < 5; scale++) {
+        for (int link = 0; link < 2; link++) {
+            mock_hdzero(&s);
+            s.bitrate_scale = scale;
+            s.rx_valid[0] = s.rx_valid[1] = link;
+            s.rec_active = link;
+            s.bw_narrow = link;
+            airy_diag_format(&s, AIRY_DIAG_ADVANCED, t, sizeof(t));
+            assert(strstr(t, "RX Mbps N/A (no counter)"));
+            assert(strstr(t, "DVR BR "));
+            assert(!strstr(t, "27 Mbps") && !strstr(t, "17 Mbps"));
+        }
+    }
+    for (int source = AIRY_SRC_ANALOG; source <= AIRY_SRC_OTHER; source++) {
+        s.source = source;
+        airy_diag_format(&s, AIRY_DIAG_ADVANCED, t, sizeof(t));
+        assert(!strstr(t, "RX Mbps"));
+    }
 }
 
 static void test_missing_and_invalid(void) {
@@ -377,6 +403,7 @@ static void test_refresh_gate(void) {
 
 int main(void) {
     test_levels();
+    test_rx_bitrate_unavailable();
     test_missing_and_invalid();
     test_sensor_and_video_validation();
     test_analog_and_other_sources();

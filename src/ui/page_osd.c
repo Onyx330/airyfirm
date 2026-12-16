@@ -1,4 +1,5 @@
 #include "page_osd.h"
+#include "ui/airy_diag_studio.h"
 
 #include <stdio.h>
 
@@ -31,6 +32,12 @@ enum {
     ROW_AIRY_DIAG,
     ROW_AIRY_DIAG_DETAIL,
     ROW_AIRY_DIAG_POS,
+    ROW_AIRY_STUDIO,
+    ROW_AIRY_CANOPY,
+    ROW_AIRY_CANOPY_HUD,
+    ROW_AIRY_CANOPY_MODE,
+    ROW_AIRY_CANOPY_LAYOUT,
+    ROW_AIRY_CANOPY_BOOT,
     ROW_BACK,
 
     ROW_COUNT,
@@ -47,11 +54,15 @@ static btn_group_t btn_group_airy_profile;
 static btn_group_t btn_group_airy_diag;
 static btn_group_t btn_group_airy_diag_detail;
 static btn_group_t btn_group_airy_diag_pos;
+static btn_group_t btn_group_airy_canopy_mode;
 
 static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     char buf[640];
     lv_obj_t *page = lv_menu_page_create(parent, NULL);
-    lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+    /* Canopy adds rows beyond the 720p viewport. The shared dial selector
+     * calls lv_obj_scroll_to_view_recursive(), so let this page scroll. */
+    lv_obj_set_scroll_dir(page, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_size(page, UI_PAGE_VIEW_SIZE);
     lv_obj_add_style(page, &style_subpage, LV_PART_MAIN);
 
@@ -64,9 +75,8 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     lv_obj_t *cont = lv_obj_create(section);
     lv_obj_set_size(cont, UI_PAGE_VIEW_SIZE);
     lv_obj_set_pos(cont, 0, 0);
-    // AIRYFIRM: two extra rows; grow the page so the original note stays visible.
-    lv_obj_set_height(section, lv_obj_get_style_height(section, 0) + 2 * row_dsc[0]);
-    lv_obj_set_height(cont, lv_obj_get_style_height(cont, 0) + 2 * row_dsc[0]);
+    lv_obj_set_height(section, lv_obj_get_style_height(section, 0) + 4 * row_dsc[0]);
+    lv_obj_set_height(cont, lv_obj_get_style_height(cont, 0) + 4 * row_dsc[0]);
     lv_obj_set_layout(cont, LV_LAYOUT_GRID);
     lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_style(cont, &style_context, LV_PART_MAIN);
@@ -89,6 +99,12 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_btn_group_item(&btn_group_airy_diag, cont, 2, "Live Diagnostics", "Off", "On", "", "", ROW_AIRY_DIAG);
     create_btn_group_item(&btn_group_airy_diag_detail, cont, 3, "Diag Detail", "Compact", "Standard", "Advanced", "", ROW_AIRY_DIAG_DETAIL);
     create_btn_group_item(&btn_group_airy_diag_pos, cont, 4, "Diag Position", "Top L", "Top R", "Bottom L", "Bottom R", ROW_AIRY_DIAG_POS);
+    create_label_item(cont,"Diagnostics V3 / Layout",1,ROW_AIRY_STUDIO,1);
+    create_label_item(cont,"AIRY CANOPY profile",1,ROW_AIRY_CANOPY,1);
+    create_label_item(cont,"Canopy HUD toggle",1,ROW_AIRY_CANOPY_HUD,1);
+    create_btn_group_item(&btn_group_airy_canopy_mode,cont,2,"Canopy Mode","Full","Hybrid","","",ROW_AIRY_CANOPY_MODE);
+    create_label_item(cont,"Canopy widget editor",1,ROW_AIRY_CANOPY_LAYOUT,1);
+    create_label_item(cont,"Canopy boot toggle",1,ROW_AIRY_CANOPY_BOOT,1);
     snprintf(buf, sizeof(buf), "< %s", _lang("Back"));
     create_label_item(cont, buf, 1, ROW_BACK, 1);
 
@@ -116,10 +132,11 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     btn_group_set_sel(&btn_group_osd_orbit, g_setting.osd.orbit);
     btn_group_set_sel(&btn_group_osd_mode, g_setting.osd.embedded_mode);
     btn_group_set_sel(&btn_group_osd_startup_visibility, g_setting.osd.startup_visibility);
-    btn_group_set_sel(&btn_group_airy_profile, g_setting.airy.profile);
+    btn_group_set_sel(&btn_group_airy_profile, g_setting.airy.profile==AIRY_PROFILE_CANOPY?AIRY_PROFILE_CUSTOM:g_setting.airy.profile);
     btn_group_set_sel(&btn_group_airy_diag, g_setting.airy.diag_enabled ? 1 : 0);
     btn_group_set_sel(&btn_group_airy_diag_detail, g_setting.airy.diag_level);
     btn_group_set_sel(&btn_group_airy_diag_pos, g_setting.airy.diag_pos);
+    btn_group_set_sel(&btn_group_airy_canopy_mode, g_setting.airy.canopy_hybrid ? 1 : 0);
 
     // Set OSD orbit
     lvgl_screen_orbit(g_setting.osd.orbit > 0);
@@ -164,6 +181,34 @@ static void on_click(uint8_t key, int sel) {
         open_element_pos_preview();
         break;
 
+    case ROW_AIRY_CANOPY:
+        if (ini_putl(AIRY_INI_SECTION,"profile",AIRY_PROFILE_CANOPY,SETTING_INI)) {
+            g_setting.airy.profile=AIRY_PROFILE_CANOPY;
+            airy_diag_overlay_invalidate();
+        }
+        break;
+    case ROW_AIRY_CANOPY_HUD:
+        if (ini_putl(AIRY_INI_SECTION,"canopy_hud",!g_setting.airy.canopy_hud,SETTING_INI)) {
+            g_setting.airy.canopy_hud=!g_setting.airy.canopy_hud;
+            airy_diag_overlay_invalidate();
+        }
+        break;
+    case ROW_AIRY_CANOPY_MODE:
+        btn_group_toggle_sel(&btn_group_airy_canopy_mode);
+        if(ini_putl(AIRY_INI_SECTION,"canopy_hybrid",btn_group_get_sel(&btn_group_airy_canopy_mode),SETTING_INI)) {
+            g_setting.airy.canopy_hybrid=btn_group_get_sel(&btn_group_airy_canopy_mode)==1;
+            airy_diag_overlay_invalidate();
+        }
+        break;
+    case ROW_AIRY_CANOPY_LAYOUT:
+        app_exit_menu();
+        app_state_push(APP_STATE_VIDEO);
+        airy_studio_open_canopy();
+        break;
+    case ROW_AIRY_CANOPY_BOOT:
+        if(ini_putl(AIRY_INI_SECTION,"canopy_boot",!g_setting.airy.canopy_boot,SETTING_INI))
+            g_setting.airy.canopy_boot=!g_setting.airy.canopy_boot;
+        break;
     case ROW_AIRY_PROFILE:
         btn_group_toggle_sel(&btn_group_airy_profile);
         airy_settings_put_profile(&g_setting.airy, btn_group_get_sel(&btn_group_airy_profile), SETTING_INI);
@@ -183,6 +228,12 @@ static void on_click(uint8_t key, int sel) {
         btn_group_toggle_sel(&btn_group_airy_diag);
         airy_settings_put_diag_enabled(&g_setting.airy, btn_group_get_sel(&btn_group_airy_diag) == 1, SETTING_INI);
         airy_diag_overlay_invalidate();
+        break;
+
+    case ROW_AIRY_STUDIO:
+        app_exit_menu();
+        app_state_push(APP_STATE_VIDEO);
+        airy_studio_open();
         break;
 
     case ROW_AIRY_DIAG_DETAIL:

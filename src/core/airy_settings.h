@@ -17,6 +17,7 @@ typedef enum {
     AIRY_PROFILE_RACE,
     AIRY_PROFILE_CLEAN,
     AIRY_PROFILE_CUSTOM, /* the original Ripples per-element OSD settings */
+    AIRY_PROFILE_CANOPY,
     AIRY_PROFILE_COUNT
 } airy_profile_t;
 
@@ -51,6 +52,10 @@ typedef struct {
     bool diag_enabled;
     airy_diag_level_t diag_level;
     airy_diag_pos_t diag_pos;
+    bool canopy_hud;
+    bool canopy_boot;
+    bool canopy_hybrid; /* keep FC DisplayPort OSD, show only RF wing */
+    bool diag_v3; /* opt-in: retain the legacy overlay until layout is saved */
 } airy_setting_t;
 
 #define AIRY_DEFAULT_THEME AIRY_THEME_PURPLE

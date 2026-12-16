@@ -1,5 +1,10 @@
 # AIRYFIRM V0.6 — Dual DVR araştırması (devam)
 
+> 2026-12-13 düzeltmesi: Aşağıdaki FPGA OSD açıkken/kapalıyken iki kaydın
+> içeriğine dair ifadeler doğrulanmış donanım sonucu değil, aday mimarinin
+> varsayımıdır. Global register yazımı display/VI ayrımını kanıtlamaz.
+> Güncel kanıt ve belirsizlikler: [devralma incelemesi](AIRYFIRM_DVR_AUDIT_2026-12-13_TR.md).
+
 Durum: **ARAŞTIRMA / DEVRE DIŞI.** Dual DVR seçeneği `Record Option` içinde
 görünür ama seçilemez. `dvr_cmd(DVR_START)` bu modda kayıt başlatmaz. Bunu
 `test/record/test_dvr_naming.c` doğruluyor. V0.6'da bu davranış değişmedi.

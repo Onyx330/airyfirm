@@ -30,6 +30,7 @@ SDL_mutex *global_sdl_mutex;
 #include "core/self_test.h"
 #include "core/settings.h"
 #include "ui/airy_theme_apply.h"
+#include "ui/airy_canopy_splash.h"
 #include "core/sleep_mode.h"
 #include "core/thread.h"
 #include "platform/paths.h"
@@ -297,6 +298,7 @@ int main(int argc, char *argv[]) {
     ui_osd_element_pos_init();
     // AIRYFIRM: recolour objects created with original literal colours.
     airy_theme_apply(g_setting.airy.theme);
+    airy_canopy_splash_init();
 
     // 6. Enable functionality
     if (g_setting.ht.enable) {
@@ -340,13 +342,14 @@ int main(int argc, char *argv[]) {
     for (;;) {
         pthread_mutex_lock(&lvgl_mutex);
         main_menu_update();
+        airy_canopy_splash_update();
         rtc_persist_tick();
         sleep_reminder();
         statubar_update();
         osd_hdzero_update();
 #ifdef EMULATOR_BUILD
         if (gif_cnt % 200 == 0)
-            osd_inject_mock_fc();
+            if (!getenv("AIRY_CANOPY_EMU_NO_FC")) osd_inject_mock_fc();
 #endif
         ims_update();
         ui_osd_element_pos_update();
