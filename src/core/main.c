@@ -348,8 +348,10 @@ int main(int argc, char *argv[]) {
         statubar_update();
         osd_hdzero_update();
 #ifdef EMULATOR_BUILD
-        if (gif_cnt % 200 == 0)
-            if (!getenv("AIRY_CANOPY_EMU_NO_FC")) osd_inject_mock_fc();
+        if (!getenv("AIRY_CANOPY_EMU_NO_FC")) {
+            if (gif_cnt % 200 == 0) osd_inject_mock_fc();
+            else osd_emu_mock_stream();
+        }
 #endif
         ims_update();
         ui_osd_element_pos_update();

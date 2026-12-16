@@ -15,6 +15,7 @@
 #include "core/airy_metrics.h"
 #include "core/airy_canopy_projection.h"
 #include "core/airy_canopy_bind.h"
+#include "core/airy_fc_osd.h"
 #include "ui/airy_canopy_view.h"
 #include "ui/airy_diag_studio.h"
 #include "core/battery.h"
@@ -261,8 +262,22 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         if(!airy_studio_active()) airy_studio_hide();
         static airy_metrics_t m;
         airy_metrics_snapshot(&m);
+        /* Phase 3: the FC's telemetry, read from its own OSD glyphs. The
+         * grid is copied first: the UART thread writes it row by row. The
+         * variant counts only once a VTX configuration packet has said it. */
+        static airy_fc_telem_t fc;
+        static bool fc_ready;
+        static uint16_t grid[HD_VMAX][HD_HMAX];
+        if (!fc_ready) { airy_fc_telem_reset(&fc); fc_ready = true; }
+        const uint64_t now = airy_mono_ms();
+        uint32_t age = 0;
+        uint64_t grid_at = fc_osd_grid_age(now, &age) && age <= now ? now - age : 0;
+        if (m.osd_at > grid_at) grid_at = m.osd_at;     /* DisplayPort packets still arriving */
+        memcpy(grid, fc_osd, sizeof(grid));
+        airy_fc_osd_parse(&grid[0][0], HD_VMAX, HD_HMAX, camera_video_is_reported() ? fc_variant : NULL,
+                          grid_at, now, &fc);
         airy_canopy_panel_t l, r;
-        airy_canopy_bind(&snap, &m, airy_mono_ms(), &l, &r);
+        airy_canopy_bind(&snap, &m, &fc, now, &l, &r);
         const bool ratio43 = g_setting.osd.embedded_mode == EMBEDDED_4x3;
         const bool studio = airy_studio_canopy_active();
         const airy_canopy_layout_t *layout = airy_studio_canopy_layout(ratio43);

@@ -33,23 +33,82 @@ static void text(airy_canopy_row_t *r, const char *s, int alert, int gap) {
 /* ui/canopy.hpp temperature_alert: amber from 70 C, red from 85 C. */
 static int temperature_alert(int c) { return c >= 85 ? 2 : c >= 70 ? 1 : 0; }
 
-void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m, uint64_t now,
+static void fmt_float(char *out, size_t n, float v, int dec) {
+    /* Without printf's %f: the C library is not trusted for it on every
+     * target, and only small positive values occur. */
+    if (v < 0) v = 0;
+    const long scale = dec == 2 ? 100 : dec == 1 ? 10 : 1;
+    const long x = (long)(v * scale + 0.5f);
+    if (dec == 0) snprintf(out, n, "%ld", x);
+    else snprintf(out, n, "%ld.%0*ld", x / scale, dec, x % scale);
+}
+
+void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
+                      const airy_fc_telem_t *fc, uint64_t now,
                       airy_canopy_panel_t *l, airy_canopy_panel_t *r) {
     airy_canopy_panel_init(l);
     airy_canopy_panel_init(r);
     char buf[48];
 
     /* ---- LEFT: the aircraft ---- */
-    figure(&l->figures[0], false, "", "V", true);
-    track(&l->tracks[0], "CELL", false, 0, AIRY_CANOPY_SEGS_MAIN, false, true);
-    track(&l->tracks[1], "SAG", false, 0, AIRY_CANOPY_SEGS_MAIN, true, true);
-    /* No arm state is read: no word (ui: "never assert an arm state we did not read"). */
+    const bool fc_ok = fc && fc->status == 0;
+    const bool stale = !fc || !fc->fresh;
+    /* kestrel-gnd: the headline is the cell (per cell by default), else the
+     * pack; the flight pack's warning colours it, LAND NOW blinking. */
+    const int alert = fc_ok ? fc->batt_alert : 0;
+    const bool blink = alert == 2 && (now / 200) % 2 == 1;
+    if (fc_ok && fc->cell_v.have) {
+        fmt_float(buf, sizeof(buf), fc->cell_v.value, 2);
+        figure(&l->figures[0], true, buf, "V", stale);
+    } else if (fc_ok && fc->pack_v.have) {
+        fmt_float(buf, sizeof(buf), fc->pack_v.value, fc->pack_v.value >= 10 ? 1 : 2);
+        figure(&l->figures[0], true, buf, "V", stale);
+    } else {
+        figure(&l->figures[0], false, "", "V", true);
+    }
+    if (l->figures[0].known) { l->figures[0].alert = (uint8_t)alert; l->figures[0].blink = blink; }
+    if (fc_ok && fc->amps.have) {
+        fmt_float(buf, sizeof(buf), fc->amps.value, 1);
+        figure(&l->figures[1], true, buf, "A", stale);
+    }
+    const bool have_cell = fc_ok && fc->cell_v.have;
+    track(&l->tracks[0], "CELL", have_cell, have_cell ? airy_fc_cell_level(fc->cell_v.value) : 0,
+          AIRY_CANOPY_SEGS_MAIN, false, stale);
+    if (have_cell && alert) {
+        /* A warning's CELL track never reads empty (kWarnedCellLevel). */
+        if (l->tracks[0].level < 0.12f) l->tracks[0].level = 0.12f;
+        l->tracks[0].alert = (uint8_t)alert; l->tracks[0].blink = blink;
+    }
+    track(&l->tracks[1], "SAG", have_cell, airy_fc_sag_level(fc), AIRY_CANOPY_SEGS_MAIN, true, stale);
+    /* The state slot: DISARMED when Betaflight shows it; the pack warning
+     * taking turns with it every 1.2 s. ARMED is never asserted. */
+    if (fc_ok && fc->disarmed) snprintf(l->state, sizeof(l->state), "DISARMED");
+    if (alert) {
+        const bool warning_turn = !l->state[0] || (now / 1200) % 2 == 0;
+        if (warning_turn) {
+            snprintf(l->state, sizeof(l->state), "%s", alert == 2 ? "LAND NOW" : "LOW BATT");
+            l->state_alert = (uint8_t)alert;
+            if (blink) l->state_opacity = 0.30f;
+        }
+    }
     l->recording = s && s->rec_active;
     l->rec_dot = (now / 500) % 2 == 0;
     l->rows[0].shown = true;
     l->rows[0].icon = AIRY_CANOPY_ICON_DRONE;
-    if (m && m->fc[0] && m->config_at) text(&l->rows[0], m->fc, 0, 0);
-    else text(&l->rows[0], "FC --", 0, 0);
+    if (fc_ok && fc->have_mode) text(&l->rows[0], fc->mode, 0, 0);
+    if (fc_ok && fc->fly_s.have) {
+        const int t = (int)fc->fly_s.value;
+        snprintf(buf, sizeof(buf), "%s%d'%02d\"", l->rows[0].nparts ? " \xe2\x80\xa2 " : "", t / 60, t % 60);
+        text(&l->rows[0], buf, 0, 0);
+    }
+    if (!l->rows[0].nparts) {
+        if (fc && fc->status == AIRY_FC_UNSUPPORTED && m && m->fc[0]) {
+            snprintf(buf, sizeof(buf), "%s --", m->fc);
+            text(&l->rows[0], buf, 0, 0);
+        } else {
+            text(&l->rows[0], "FC --", 0, 0);
+        }
+    }
     l->rows[1].shown = true;
     l->rows[1].icon = AIRY_CANOPY_ICON_GOGGLES;
     if (s && s->goggle_temp_decic != AIRY_DIAG_TEMP_UNKNOWN) {
@@ -76,7 +135,14 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m, ui
     figure(&r->figures[0], dlq >= 0, buf, "LQ", false);
     snprintf(buf, sizeof(buf), "%d", vlq);
     figure(&r->figures[1], vlq >= 0, buf, "/8", false);
-    track(&r->tracks[0], dlq >= 0 ? "DLQ" : "DLQ --", dlq >= 0, dlq / 100.0f, AIRY_CANOPY_SEGS_MAIN, false, false);
+    if (fc_ok && fc->speed_kmh.have) {
+        fmt_float(buf, sizeof(buf), fc->speed_kmh.value, 0);
+        figure(&r->figures[2], true, buf, "km/h", stale);
+    }
+    /* The control link (kestrel-gnd: RC LQ, "RC --" where the FC shows none). */
+    const bool have_lq = fc_ok && fc->lq_pct.have;
+    track(&r->tracks[0], have_lq ? "RC LQ" : "RC --", have_lq, have_lq ? fc->lq_pct.value / 100.0f : 0,
+          AIRY_CANOPY_SEGS_MAIN, false, have_lq && stale);
     track(&r->tracks[1], "VLQ", vlq >= 0, vlq / 8.0f, AIRY_CANOPY_SEGS_THIN, true, false);
     r->rows[0].shown = true;
     r->rows[0].icon = AIRY_CANOPY_ICON_DRONE;

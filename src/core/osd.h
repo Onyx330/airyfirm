@@ -116,6 +116,7 @@ void osd_fhd(uint8_t);
 void osd_signal_update();
 #ifdef EMULATOR_BUILD
 void osd_inject_mock_fc(void); // emulator: mock a Betaflight OSD for the FPV view
+void osd_emu_mock_stream(void); // emulator: the mock FC keeps streaming
 #endif
 void osd_hdzero_update(void);
 void osd_rec_update(bool enable);

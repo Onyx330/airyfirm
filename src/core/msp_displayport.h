@@ -88,6 +88,10 @@ extern uint8_t vtxType;
 extern uint8_t vtxFcLock;
 
 extern uint16_t fc_osd[HD_VMAX][HD_HMAX];
+/* AIRYFIRM V4: marks fc_osd as just updated; and how long ago it was
+ * (false: never). */
+void fc_osd_touch(void);
+bool fc_osd_grid_age(uint64_t now_ms, uint32_t *age_ms);
 extern uint8_t loc_buf[HD_VMAX][4];
 extern uint8_t osd_page_buf[HD_VMAX][7];
 

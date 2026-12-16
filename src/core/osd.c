@@ -1519,7 +1519,19 @@ void osd_signal_update() {
 // representative for design work — no flight controller required.
 // Edit the PUT(row, col, "text") lines to try layouts, rebuild, and see it render.
 // Grid is HD_VMAX(18) rows x HD_HMAX(50) cols; (0,0) is top-left.
+/* EMULATOR ONLY: between injections, behave like a DisplayPort stream that
+ * keeps arriving (on hardware every 0x15 packet resets g_osd_update_cnt and
+ * refreshes the grid), so the mock screen is not cleared or read as stale. */
+void osd_emu_mock_stream(void) {
+    g_osd_update_cnt = 0;
+    fc_osd_touch();
+}
+
 void osd_inject_mock_fc(void) {
+    /* EMULATOR ONLY. A Betaflight 4.5.3 screen as its OSD elements draw it
+     * (src/main/osd/osd_elements.c, symbols from drivers/osd_symbols.h), so
+     * the emulator exercises the same glyphs the goggle receives from a real
+     * flight controller. SYNTHETIC values. */
     for (int i = 0; i < HD_VMAX; i++)
         for (int j = 0; j < HD_HMAX; j++)
             fc_osd[i][j] = 0x20; // clear to spaces
@@ -1530,23 +1542,33 @@ void osd_inject_mock_fc(void) {
             fc_osd[(r)][(c) + _k] = (uint16_t)(uint8_t)_p[_k];          \
     } while (0)
     // ---- top row: pack voltage / timer / link ----
-    PUT(0, 1, "16.8V");
-    PUT(0, 22, "05:23");
-    PUT(0, 43, "RSSI 98");
-    PUT(1, 1, "12.4A");
-    PUT(1, 45, "LQ 99");
+    PUT(0, 1, "\x92" "16.8" "\x06");   // SYM_BATT_4, main battery, SYM_VOLT
+    PUT(0, 22, "\x9c" "05:23");         // SYM_FLY_M timer
+    PUT(0, 44, "\x01" "98");            // SYM_RSSI
+    PUT(1, 1, "\x92" "3.92" "\x06");   // average cell voltage
+    PUT(1, 44, "\x7b" "2:99");          // SYM_LINK_QUALITY, CRSF rf mode : LQ
+    PUT(2, 1, " 12.40" "\x9a");         // current, SYM_AMP
     // ---- middle: altitude / crosshair / speed ----
-    PUT(8, 1, "ALT  42M");
+    PUT(8, 1, "\x7f" "42.0" "\x0c");   // SYM_ALTITUDE ... SYM_M
     PUT(8, 24, "-+-");
-    PUT(8, 44, "58 KMH");
-    // ---- bottom: throttle / mode / capacity / gps / home / rec ----
-    PUT(16, 1, "THR  42%");
-    PUT(16, 23, "ACRO");
-    PUT(16, 42, "1250MAH");
-    PUT(17, 1, "GPS 12");
-    PUT(17, 20, "HOME  128M");
-    PUT(17, 46, "REC");
+    PUT(8, 44, "\x70" " 58" "\x9e");   // SYM_SPEED ... SYM_KPH
+    // ---- bottom: throttle / mode / capacity / gps / disarmed ----
+    // AIRY_CANOPY_EMU_FC_TOP: a pilot who keeps the bottom corners free for
+    // the Canopy wings (everything moved to the top rows).
+    const bool top = getenv("AIRY_CANOPY_EMU_FC_TOP") != NULL;
+    PUT(top ? 2 : 16, top ? 44 : 1, "\x04" " 42");           // SYM_THR
+    PUT(top ? 4 : 16, 23, "ACRO");
+    PUT(top ? 3 : 16, top ? 44 : 42, "1250" "\x07");         // SYM_MAH
+    PUT(top ? 3 : 17, 1, "\x1e\x1f" "12");                  // SYM_SAT_L SYM_SAT_R
+    PUT(12, 21, "DISARMED");
 #undef PUT
+    /* The VTX configuration packet the goggle would receive with it:
+     * 540p90, FC variant BTFL (msp_displayport.c parser_config layout). */
+    uint8_t config[13] = {12, 0xEE, 'B', 'T', 'F', 'L', 0, 0, 0, 0, 0, 0, 0x55};
+    static uint8_t lq_counter;
+    config[6] = lq_counter++;
+    parser_config(config);
+    fc_osd_touch();
     osd_signal_update();
 }
 #endif

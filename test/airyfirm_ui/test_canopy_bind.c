@@ -30,7 +30,7 @@ static void test_nothing_known(void) {
     snapshot_unknown(&s);
     memset(&m, 0, sizeof(m));
     airy_canopy_panel_t l, r;
-    airy_canopy_bind(&s, &m, 100000, &l, &r);
+    airy_canopy_bind(&s, &m, NULL, 100000, &l, &r);
     /* Left: no FC telemetry through DisplayPort. */
     assert(!l.figures[0].known && !strcmp(l.figures[0].value, "--"));
     assert(l.tracks[0].level == 0 && l.tracks[1].level == 0 && l.tracks[0].stale);
@@ -59,30 +59,81 @@ static void test_known(void) {
     m.rx[1].dlq = 91; m.rx[1].rssi_at = now - 100;
     memcpy(m.fc, "BTFL", 5); m.config_at = now - 1000;
     airy_canopy_panel_t l, r;
-    airy_canopy_bind(&s, &m, now, &l, &r);
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
     assert(l.recording);
-    assert(row_has(&l.rows[0], "BTFL"));
+    assert(row_has(&l.rows[0], "FC --"));        /* no FC OSD read: nothing claimed */
     assert(row_has(&l.rows[1], "71C") && l.rows[1].parts[0].alert == 1);   /* amber from 70 C */
     assert(row_has(&l.rows[1], "12.4V"));
     assert(r.figures[0].known && !strcmp(r.figures[0].value, "91"));        /* worse receiver */
     assert(r.figures[1].known && !strcmp(r.figures[1].value, "6"));
-    assert(r.tracks[0].level > 0.90f && r.tracks[0].level < 0.92f);
+    assert(!strcmp(r.tracks[0].label, "RC --") && r.tracks[0].level == 0);   /* control link: FC only */
     assert(r.tracks[1].level == 0.75f && r.tracks[1].segments == AIRY_CANOPY_SEGS_THIN);
     assert(row_has(&r.rows[0], "VTX R1 5658MHz") && row_has(&r.rows[0], "WIDE"));
     assert(row_has(&r.rows[1], "-- \xe2\x80\xa2 -- \xe2\x80\xa2 540p90"));   /* Mbps, latency stay "--" */
     assert(r.state[0] == 0 && r.dim == 1.0f);
     /* A stale receiver is not shown as a reading. */
     m.rx[1].rssi_at = now - 5000;
-    airy_canopy_bind(&s, &m, now, &l, &r);
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
     assert(!r.figures[0].known);
     /* The mode is only shown once the VTX has reported it. */
     s.cam_reported = false;
-    airy_canopy_bind(&s, &m, now, &l, &r);
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
     assert(!row_has(&r.rows[1], "540p90"));
+}
+
+/* Phase 3: what the Betaflight OSD reader found fills the aircraft's wing. */
+static void test_fc(void) {
+    airy_diag_snapshot_t s;
+    static airy_metrics_t m;
+    snapshot_unknown(&s);
+    memset(&m, 0, sizeof(m));
+    airy_fc_telem_t fc;
+    airy_fc_telem_reset(&fc);
+    const uint64_t now = 900000;
+    fc.status = 0; fc.fresh = true;
+    fc.cell_v = (airy_fc_value_t){true, 3.92f, now};
+    fc.pack_v = (airy_fc_value_t){true, 15.7f, now};
+    fc.amps = (airy_fc_value_t){true, 12.4f, now};
+    fc.lq_pct = (airy_fc_value_t){true, 99, now};
+    fc.speed_kmh = (airy_fc_value_t){true, 58, now};
+    fc.fly_s = (airy_fc_value_t){true, 323, now};
+    fc.have_mode = true; strcpy(fc.mode, "ACRO");
+    fc.disarmed = true;
+    airy_canopy_panel_t l, r;
+    airy_canopy_bind(&s, &m, &fc, now, &l, &r);
+    assert(l.figures[0].known && !strcmp(l.figures[0].value, "3.92") && !strcmp(l.figures[0].unit, "V"));
+    assert(l.figures[1].known && !strcmp(l.figures[1].value, "12.4") && !strcmp(l.figures[1].unit, "A"));
+    assert(!l.figures[0].stale);
+    assert(l.tracks[0].level > 0.68f && l.tracks[0].level < 0.70f);   /* (3.92-3.30)/0.90 */
+    assert(!strcmp(l.state, "DISARMED") && !l.armed);
+    assert(row_has(&l.rows[0], "ACRO") && row_has(&l.rows[0], "5'23\""));
+    assert(!strcmp(r.tracks[0].label, "RC LQ") && r.tracks[0].level > 0.98f);
+    assert(r.figures[2].known && !strcmp(r.figures[2].value, "58") && !strcmp(r.figures[2].unit, "km/h"));
+    /* No cell element: the pack is the headline. */
+    fc.cell_v.have = false;
+    airy_canopy_bind(&s, &m, &fc, now, &l, &r);
+    assert(!strcmp(l.figures[0].value, "15.7") && l.tracks[0].level == 0);
+    /* LAND NOW: the warning takes the state slot in turns and colours the figure. */
+    fc.cell_v.have = true; fc.batt_alert = 2;
+    airy_canopy_bind(&s, &m, &fc, 2400, &l, &r);      /* (2400/1200)%2 == 0: the warning's turn */
+    assert(!strcmp(l.state, "LAND NOW") && l.state_alert == 2 && l.figures[0].alert == 2);
+    airy_canopy_bind(&s, &m, &fc, 3600, &l, &r);      /* DISARMED's turn */
+    assert(!strcmp(l.state, "DISARMED"));
+    /* A stale grid dims what is still held. */
+    fc.fresh = false;
+    airy_canopy_bind(&s, &m, &fc, now, &l, &r);
+    assert(l.figures[0].stale);
+    /* Unsupported variant: nothing from it, the variant named. */
+    airy_fc_telem_reset(&fc);
+    fc.status = AIRY_FC_UNSUPPORTED;
+    memcpy(m.fc, "INAV", 5);
+    airy_canopy_bind(&s, &m, &fc, now, &l, &r);
+    assert(!l.figures[0].known && row_has(&l.rows[0], "INAV --") && !strcmp(r.tracks[0].label, "RC --"));
 }
 
 int main(void) {
     test_nothing_known();
+    test_fc();
     test_known();
     puts("Canopy data binding: no invented readings PASS");
     return 0;

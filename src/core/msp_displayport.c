@@ -36,6 +36,21 @@ static atomic_uint camera_video = VR_1080P30;
 #endif
 
 static atomic_bool camera_video_reported = false;
+/* AIRYFIRM V4 phase 3: when fc_osd last changed through DisplayPort, in
+ * airy_mono_ms() milliseconds (low 32 bits; 0 never). */
+static atomic_uint fc_osd_grid_ms;
+
+void fc_osd_touch(void) {
+    unsigned int t = (unsigned int)airy_mono_ms();
+    atomic_store(&fc_osd_grid_ms, t ? t : 1u);
+}
+
+bool fc_osd_grid_age(uint64_t now_ms, uint32_t *age_ms) {
+    const unsigned int t = atomic_load(&fc_osd_grid_ms);
+    if (!t) return false;
+    *age_ms = (uint32_t)((unsigned int)now_ms - t);
+    return true;
+}
 
 bool camera_video_is_reported(void) {
     return atomic_load(&camera_video_reported);
@@ -498,9 +513,11 @@ void clear_screen() {
             fc_osd[i][j] = 0x20;
         }
     }
+    fc_osd_touch();
 }
 
 void update_osd(uint16_t *line_buf, uint8_t row) {
     memcpy(fc_osd[row], line_buf, HD_HMAX * sizeof(uint16_t));
+    fc_osd_touch();
     osd_signal_update();
 }

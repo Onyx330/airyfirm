@@ -5,10 +5,10 @@
  * not measured, reported or configured is drawn as "--" or left out, as the
  * kestrel-gnd Canopy does for a missing one.
  *
- *   left wing, the aircraft: the flight controller's typed telemetry does
- *     not reach the goggle through MSP DisplayPort, so its figures and tracks
- *     are "--" / empty; REC is the DVR's own state; the rows carry the FC
- *     variant MSP reported and the goggle's own sensors.
+ *   left wing, the aircraft: no typed FC telemetry reaches the goggle; the
+ *     figures, tracks, mode and DISARMED come from Betaflight's own OSD glyphs
+ *     (airy_fc_osd), "--" / empty when not read; REC is the DVR's own state;
+ *     the second row is the goggle's own sensors.
  *   right wing, the links: DLQ (worst of the two receivers, receiver
  *     reported), VLQ (0..8), the configured channel, the video mode the VTX
  *     reported. Live video Mbps and latency have no validated source: "--".
@@ -18,7 +18,11 @@
 #include <stdint.h>
 #include "airy_canopy_hud.h"
 #include "airy_diag.h"
+#include "airy_fc_osd.h"
 #include "airy_metrics.h"
 
-void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m, uint64_t now_ms,
+/* fc: what airy_fc_osd read from the flight controller's own OSD (phase 3),
+ * or NULL. Its readings fill the aircraft's wing; without them it is "--". */
+void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
+                      const airy_fc_telem_t *fc, uint64_t now_ms,
                       airy_canopy_panel_t *left, airy_canopy_panel_t *right);
