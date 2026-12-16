@@ -1,95 +1,105 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Derived from ui/canopy.hpp in gehee/kestrel-gnd, branch next.
- * Original project: https://github.com/gehee/kestrel-gnd
- * This module retains the original frame, slant and yaw projection math.
+ *
+ * C port of the projection in ui/canopy.hpp, gehee/kestrel-gnd (branch next,
+ * commit 8df3167), GPL-3.0. Every formula below keeps the original's order of
+ * operations; test/airyfirm_ui/test_canopy_projection.c checks it against the
+ * C++ original point by point.
  */
 #include "airy_canopy_projection.h"
 #include <math.h>
 
-enum { DESIGN_W = 1200, DESIGN_H = 620 };
-static const float depth = 3.2f, tilt = .26f, slant_rad = .05934f;
+#define DEPTH 3.2f
+#define TILT  0.26f
+#define OVERSCAN 0.02f
 
-typedef struct { float fw, fh, ux, u, lx, rx, by; } frame_t;
-static frame_t frame(int width, int height, float scale) {
-    frame_t f;
-    f.fh = tanf(.785f / 2.f) * depth;
-    f.fw = f.fh * (float)width / (float)height;
-    const float target_x = f.fw - .02f;
-    const float ex = target_x * depth / (cosf(tilt) * depth + target_x * sinf(tilt));
-    const float mag = depth / (depth - sinf(tilt) * ex);
-    f.ux = ((f.fw * 2.f) / DESIGN_W) * scale / mag;
-    f.u = ((f.fh * 2.f) / DESIGN_H) * scale / mag;
-    f.lx = -ex; f.rx = ex;
-    f.by = (-f.fh + .02f) / mag;
-    return f;
+airy_canopy_frame_t airy_canopy_frame(float frustum_w, float frustum_h,
+                                      float overscan, float s, float depth) {
+    airy_canopy_frame_t F;
+    const float ct = cosf(TILT), st = sinf(TILT);
+    const float D = depth;
+    const float target_x = frustum_w - overscan;
+    const float ex = target_x * D / (ct * D + target_x * st);
+    const float mag = D / (D - st * ex);
+    F.sd = s;
+    const float base = (frustum_h * 2.0f) / 620.0f;
+    F.UX = ((frustum_w * 2.0f) / 1200.0f) * F.sd / mag;
+    F.U = (base * F.sd) / mag;
+    F.LX = -ex;
+    F.RX = ex;
+    F.BY = (-frustum_h + overscan) / mag;
+    return F;
 }
-static airy_canopy_point_t design_world(frame_t f, bool left, float x, float y) {
-    airy_canopy_point_t p;
-    p.x = left ? f.lx + x * f.ux : f.rx - x * f.ux;
-    p.y = f.by + (DESIGN_H - 12.f - y) * f.u;
+
+static void frustum(int width, int height, float *fw, float *fh) {
+    *fh = tanf(0.785f / 2) * DEPTH;
+    *fw = *fh * (float)width / (float)height;
+}
+
+airy_canopy_frame_t airy_canopy_screen_frame(int width, int height, float s) {
+    float fw, fh;
+    frustum(width, height, &fw, &fh);
+    return airy_canopy_frame(fw, fh, OVERSCAN, s, DEPTH);
+}
+
+float airy_canopy_frame_my(const airy_canopy_frame_t *f, float y) {
+    return f->BY + (620.0f - AIRY_CANOPY_DROP - y) * f->U;
+}
+float airy_canopy_frame_lxo(const airy_canopy_frame_t *f, float x) { return f->LX + x * f->UX; }
+float airy_canopy_frame_rxo(const airy_canopy_frame_t *f, float x) { return f->RX - x * f->UX; }
+
+airy_canopy_point_t airy_canopy_project_world(int width, int height, bool left,
+                                              float x, float y, float s, bool slant) {
+    float fw, fh;
+    frustum(width, height, &fw, &fh);
+    const airy_canopy_frame_t f = airy_canopy_frame(fw, fh, OVERSCAN, s, DEPTH);
+    const float px = left ? airy_canopy_frame_lxo(&f, 56) : airy_canopy_frame_rxo(&f, 56);
+    const float py = airy_canopy_frame_my(&f, 502);
+    const float angle = !slant ? 0.0f : left ? AIRY_CANOPY_SLANT_RAD : -AIRY_CANOPY_SLANT_RAD;
+    const float dx = x - px, dy = y - py;
+    const float sx = px + dx * cosf(angle) - dy * sinf(angle);
+    const float sy = py + dx * sinf(angle) + dy * cosf(angle);
+    const float yaw = left ? TILT : -TILT;
+    const float mag = DEPTH / (DEPTH + sx * sinf(yaw));
+    airy_canopy_point_t p = {
+        width * (0.5f + sx * cosf(yaw) * mag / (2 * fw)),
+        height * (0.5f - sy * mag / (2 * fh))};
     return p;
 }
-static airy_canopy_point_t project(int width, int height, bool left,
-                                   float wx, float wy, float scale, bool slant) {
-    const frame_t f = frame(width, height, scale);
-    const airy_canopy_point_t pivot = design_world(f, left, 56.f, 502.f);
-    const float angle = slant ? (left ? slant_rad : -slant_rad) : 0.f;
-    const float dx = wx - pivot.x, dy = wy - pivot.y;
-    const float sx = pivot.x + dx * cosf(angle) - dy * sinf(angle);
-    const float sy = pivot.y + dx * sinf(angle) + dy * cosf(angle);
-    const float yaw = left ? tilt : -tilt;
-    const float mag = depth / (depth + sx * sinf(yaw));
-    return (airy_canopy_point_t){
-        width * (.5f + sx * cosf(yaw) * mag / (2.f * f.fw)),
-        height * (.5f - sy * mag / (2.f * f.fh))};
+
+airy_canopy_point_t airy_canopy_project(int width, int height, bool left,
+                                        float x, float y, float s) {
+    const airy_canopy_frame_t f = airy_canopy_screen_frame(width, height, s);
+    return airy_canopy_project_world(width, height, left,
+        left ? airy_canopy_frame_lxo(&f, x) : airy_canopy_frame_rxo(&f, x),
+        airy_canopy_frame_my(&f, y), s, true);
 }
-airy_canopy_point_t airy_canopy_project_world(int width, int height, bool left,
-                                              float wx, float wy, float scale, bool slant) {
-    return project(width,height,left,wx,wy,scale,slant);
-}
-airy_canopy_point_t airy_canopy_project_design(int width, int height, bool left,
-                                               float x, float y, float scale) {
-    const frame_t f = frame(width,height,scale);
-    const airy_canopy_point_t p = design_world(f,left,x,y);
-    return project(width,height,left,p.x,p.y,scale,true);
-}
+
 float airy_canopy_project_gain(int width, int height, bool left,
-                               float wx, float wy, float scale) {
-    const frame_t f = frame(width,height,scale);
-    const airy_canopy_point_t pivot = design_world(f,left,56.f,502.f);
-    const float dx=wx-pivot.x,dy=wy-pivot.y;
-    const float a=left?slant_rad:-slant_rad;
-    const float sx=pivot.x+dx*cosf(a)-dy*sinf(a);
-    return depth/(depth+sx*sinf(left?tilt:-tilt));
+                               float x, float y, float s) {
+    const airy_canopy_frame_t f = airy_canopy_screen_frame(width, height, s);
+    const float wx = left ? airy_canopy_frame_lxo(&f, x) : airy_canopy_frame_rxo(&f, x);
+    const float wy = airy_canopy_frame_my(&f, y);
+    const float px = left ? airy_canopy_frame_lxo(&f, 56) : airy_canopy_frame_rxo(&f, 56);
+    const float py = airy_canopy_frame_my(&f, 502);
+    const float angle = left ? AIRY_CANOPY_SLANT_RAD : -AIRY_CANOPY_SLANT_RAD;
+    const float sx = px + (wx - px) * cosf(angle) - (wy - py) * sinf(angle);
+    const float yaw = left ? TILT : -TILT;
+    return DEPTH / (DEPTH + sx * sinf(yaw));
 }
-float airy_canopy_project_gain_design(int width,int height,bool left,
-                                      float x,float y,float scale) {
-    airy_canopy_point_t p=design_world(frame(width,height,scale),left,x,y);
-    return airy_canopy_project_gain(width,height,left,p.x,p.y,scale);
-}
+
 airy_canopy_quad_t airy_canopy_text_quad(int width, int height, bool left,
-                                         float x, float y, float bitmap_width,
-                                         float text_scale, bool right_align,
-                                         float scale) {
-    const frame_t f=frame(width,height,scale);
-    airy_canopy_point_t p=design_world(f,left,x,y);
-    const float advance=bitmap_width*text_scale/64.f;
-    if(right_align) p.x-=advance;
+                                         float x, float y, float scale,
+                                         float bitmap_width, float advance,
+                                         bool right_align, float s, bool slant) {
+    const airy_canopy_frame_t f = airy_canopy_screen_frame(width, height, s);
+    float wx = left ? airy_canopy_frame_lxo(&f, x) : airy_canopy_frame_rxo(&f, x);
+    if (right_align) wx -= advance * scale / AIRY_CANOPY_CELL_HEIGHT;
+    const float wy = airy_canopy_frame_my(&f, y);
+    const float w = bitmap_width * scale / AIRY_CANOPY_CELL_HEIGHT;
     airy_canopy_quad_t q;
-    q.p[0]=project(width,height,left,p.x,p.y+text_scale,scale,true);
-    q.p[1]=project(width,height,left,p.x+advance,p.y+text_scale,scale,true);
-    q.p[2]=project(width,height,left,p.x+advance,p.y,scale,true);
-    q.p[3]=project(width,height,left,p.x,p.y,scale,true);
+    q.p[0] = airy_canopy_project_world(width, height, left, wx, wy + scale, s, slant);
+    q.p[1] = airy_canopy_project_world(width, height, left, wx + w, wy + scale, s, slant);
+    q.p[2] = airy_canopy_project_world(width, height, left, wx + w, wy, s, slant);
+    q.p[3] = airy_canopy_project_world(width, height, left, wx, wy, s, slant);
     return q;
-}
-airy_canopy_point_t airy_canopy_text_pixel(int width,int height,bool left,
-                                           float x,float y,float px,float py,
-                                           float text_width,float text_height,
-                                           float scale) {
-    const frame_t f=frame(width,height,scale);
-    airy_canopy_point_t p=design_world(f,left,x,y);
-    const float world_per_px=2.f*f.fw/(float)width;
-    if(!left) p.x-=text_width*world_per_px;
-    return project(width,height,left,p.x+px*world_per_px,
-                   p.y+(text_height-py)*world_per_px,scale,true);
 }

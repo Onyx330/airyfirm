@@ -4,7 +4,7 @@ INCLUDES := -I../../src -I../../lib/minIni/src
 
 .PHONY: all run clean
 
-all: test_profiles test_themes test_diag test_v3 test_canopy_projection
+all: test_profiles test_themes test_diag test_v3 test_canopy_projection test_canopy_bind
 
 test_profiles: test_profiles.c ../../src/core/airy_profile.c ../../src/core/airy_settings.c ../../lib/minIni/src/minIni.c
 	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -o $@
@@ -18,7 +18,17 @@ test_diag: test_diag.c ../../src/core/airy_diag.c
 test_v3: test_v3.c ../../src/core/airy_metrics.c ../../src/core/airy_layout.c ../../src/core/airy_canopy_layout.c ../../src/core/airy_v3_format.c ../../src/core/airy_diag.c ../../lib/minIni/src/minIni.c
 	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -pthread -o $@
 
-test_canopy_projection: test_canopy_projection.c ../../src/core/airy_canopy_projection.c
+CANOPY_SRC := ../../src/core/airy_canopy_projection.c ../../src/core/airy_canopy_raster.c \
+	../../src/core/airy_canopy_font.c ../../src/core/airy_canopy_font_data.c ../../src/core/airy_canopy_hud.c
+
+test_canopy_projection: test_canopy_projection.c canopy_upstream_fixture.h $(CANOPY_SRC)
+	$(CC) $(CFLAGS) $(INCLUDES) test_canopy_projection.c $(CANOPY_SRC) -lm -o $@
+
+test_canopy_bind: test_canopy_bind.c ../../src/core/airy_canopy_bind.c ../../src/core/airy_metrics.c ../../src/core/airy_diag.c $(CANOPY_SRC)
+	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -lm -pthread -o $@
+
+# Not part of run: renders the SYNTHETIC fixture for visual comparison.
+canopy_render: canopy_render.c $(CANOPY_SRC)
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -lm -o $@
 
 run: all
@@ -27,7 +37,8 @@ run: all
 	./test_diag
 	./test_v3
 	./test_canopy_projection
+	./test_canopy_bind
 	python3 test_menu_structure.py
 
 clean:
-	rm -f test_profiles test_themes test_diag test_v3 test_canopy_projection
+	rm -f test_profiles test_themes test_diag test_v3 test_canopy_projection test_canopy_bind canopy_render

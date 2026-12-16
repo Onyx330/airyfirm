@@ -1,0 +1,266 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ *
+ * C ports of ui/projective.hpp, hud_view.cpp quad_mask and
+ * canopy_wedge.hpp bake_wedge, gehee/kestrel-gnd (next, 8df3167), GPL-3.0.
+ */
+#include "airy_canopy_raster.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* No single mask may exceed what the wings can need: bounds the allocation
+ * whatever the projection is given. */
+#define AIRY_CANOPY_MAX_MASK (1024 * 1024)
+
+void airy_canopy_a8_free(airy_canopy_a8_t *m) {
+    if (!m) return;
+    free(m->pixels);
+    m->pixels = NULL;
+    m->width = m->height = 0;
+}
+
+void airy_canopy_surface_clear(airy_canopy_surface_t *s) {
+    if (s && s->pixels && s->width > 0 && s->height > 0)
+        memset(s->pixels, 0, (size_t)s->width * s->height * sizeof(uint32_t));
+}
+
+static bool finite_point(airy_canopy_point_t p) { return isfinite(p.x) && isfinite(p.y); }
+
+bool airy_canopy_homography(const airy_canopy_quad_t *quad, double inverse[9]) {
+    const airy_canopy_point_t *q = quad->p;
+    double sign = 0;
+    for (int i = 0; i < 4; ++i) {
+        const airy_canopy_point_t a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];
+        if (!finite_point(a)) return false;
+        const double cross = (double)(b.x - a.x) * (c.y - b.y) - (double)(b.y - a.y) * (c.x - b.x);
+        if (!isfinite(cross) || fabs(cross) < 1e-8 || (sign != 0 && cross * sign < 0)) return false;
+        sign = cross;
+    }
+    const double dx1 = q[1].x - q[2].x, dx2 = q[3].x - q[2].x;
+    const double dy1 = q[1].y - q[2].y, dy2 = q[3].y - q[2].y;
+    const double dx3 = q[0].x - q[1].x + q[2].x - q[3].x;
+    const double dy3 = q[0].y - q[1].y + q[2].y - q[3].y;
+    const double det = dx1 * dy2 - dx2 * dy1;
+    if (fabs(det) < 1e-12) return false;
+    const double g = (dx3 * dy2 - dx2 * dy3) / det;
+    const double h = (dx1 * dy3 - dx3 * dy1) / det;
+    const double m[9] = {q[1].x - q[0].x + g * q[1].x, q[3].x - q[0].x + h * q[3].x, q[0].x,
+                         q[1].y - q[0].y + g * q[1].y, q[3].y - q[0].y + h * q[3].y, q[0].y, g, h, 1};
+    inverse[0] = m[4] * m[8] - m[5] * m[7]; inverse[1] = m[2] * m[7] - m[1] * m[8]; inverse[2] = m[1] * m[5] - m[2] * m[4];
+    inverse[3] = m[5] * m[6] - m[3] * m[8]; inverse[4] = m[0] * m[8] - m[2] * m[6]; inverse[5] = m[2] * m[3] - m[0] * m[5];
+    inverse[6] = m[3] * m[7] - m[4] * m[6]; inverse[7] = m[1] * m[6] - m[0] * m[7]; inverse[8] = m[0] * m[4] - m[1] * m[3];
+    const double determinant = m[0] * inverse[0] + m[1] * inverse[3] + m[2] * inverse[6];
+    return fabs(determinant) >= 1e-12;
+}
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* The quad's bounding box, cropped to the clip rectangle. */
+static bool quad_box(const airy_canopy_quad_t *q, int cx1, int cy1, int cx2, int cy2,
+                     airy_canopy_a8_t *out) {
+    float minx = q->p[0].x, maxx = minx, miny = q->p[0].y, maxy = miny;
+    for (int i = 1; i < 4; i++) {
+        if (q->p[i].x < minx) minx = q->p[i].x;
+        if (q->p[i].x > maxx) maxx = q->p[i].x;
+        if (q->p[i].y < miny) miny = q->p[i].y;
+        if (q->p[i].y > maxy) maxy = q->p[i].y;
+    }
+    if (!isfinite(minx) || !isfinite(maxx) || !isfinite(miny) || !isfinite(maxy)) return false;
+    const int x1 = (int)floorf(clampf(minx, (float)cx1, (float)cx2));
+    const int y1 = (int)floorf(clampf(miny, (float)cy1, (float)cy2));
+    const int x2 = (int)ceilf(clampf(maxx, (float)cx1, (float)cx2));
+    const int y2 = (int)ceilf(clampf(maxy, (float)cy1, (float)cy2));
+    out->x = x1; out->y = y1; out->width = x2 - x1; out->height = y2 - y1;
+    out->pixels = NULL;
+    if (out->width <= 0 || out->height <= 0) { out->width = out->height = 0; return false; }
+    if ((size_t)out->width * out->height > AIRY_CANOPY_MAX_MASK) { out->width = out->height = 0; return false; }
+    out->pixels = calloc((size_t)out->width * out->height, 1);
+    if (!out->pixels) { out->width = out->height = 0; return false; }
+    return true;
+}
+
+bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
+                            const airy_canopy_quad_t *q,
+                            int cx1, int cy1, int cx2, int cy2,
+                            airy_canopy_a8_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!src || src_w <= 0 || src_w > 4096 || src_h <= 0 || src_h > 512) return false;
+    double m[9];
+    if (!airy_canopy_homography(q, m)) return false;
+    if (!quad_box(q, cx1, cy1, cx2, cy2, out)) return false;
+#define AT(X, Y) (((X) < 0 || (Y) < 0 || (X) >= src_w || (Y) >= src_h) ? 0.0f : (float)src[(size_t)(Y) * src_w + (X)])
+    for (int y = 0; y < out->height; ++y) {
+        const double px = out->x + 0.5, py = out->y + y + 0.5;
+        double nx = m[0] * px + m[1] * py + m[2], ny = m[3] * px + m[4] * py + m[5];
+        double den = m[6] * px + m[7] * py + m[8];
+        for (int x = 0; x < out->width; ++x, nx += m[0], ny += m[3], den += m[6]) {
+            if (fabs(den) < 1e-12) continue;
+            const double r = 1 / den;
+            const float u = (float)(nx * r), v = (float)(ny * r);
+            if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) continue;
+            const float sx = u * src_w - 0.5f, sy = v * src_h - 0.5f;
+            const int ix = (int)floorf(sx), iy = (int)floorf(sy);
+            const float fx = sx - ix, fy = sy - iy;
+            const float a = (AT(ix, iy) * (1 - fx) + AT(ix + 1, iy) * fx) * (1 - fy) +
+                            (AT(ix, iy + 1) * (1 - fx) + AT(ix + 1, iy + 1) * fx) * fy;
+            out->pixels[(size_t)y * out->width + x] = (uint8_t)lroundf(a);
+        }
+    }
+#undef AT
+    return true;
+}
+
+bool airy_canopy_quad_mask(const airy_canopy_quad_t *quad,
+                           int cx1, int cy1, int cx2, int cy2, airy_canopy_a8_t *out) {
+    memset(out, 0, sizeof(*out));
+    const airy_canopy_point_t *q = quad->p;
+    for (int i = 0; i < 4; i++) if (!finite_point(q[i])) return false;
+    if (!quad_box(quad, cx1, cy1, cx2, cy2, out)) return false;
+    float orient = 0;
+    for (int i = 0; i < 4; ++i) {
+        const airy_canopy_point_t a = q[i], b = q[(i + 1) % 4];
+        orient += (b.x - a.x) * (b.y + a.y);
+    }
+    const float sign = orient < 0 ? 1.0f : -1.0f;
+    /* Edge i: e(px, py) = sign * ((b.x-a.x)(py-a.y) - (b.y-a.y)(px-a.x)) >= 0
+     * inside, linear in px and py. A pixel whose four corners pass every edge
+     * is fully covered, one whose corners all fail any edge is empty; only
+     * the pixels an edge crosses take the 4x4 samples (same result as testing
+     * all 16 samples everywhere: the edges are straight). */
+    float ex[4], ey[4], e0[4];
+    for (int i = 0; i < 4; ++i) {
+        const airy_canopy_point_t a = q[i], b = q[(i + 1) % 4];
+        ex[i] = -sign * (b.y - a.y);
+        ey[i] = sign * (b.x - a.x);
+        e0[i] = -(ex[i] * a.x + ey[i] * a.y);
+    }
+    for (int y = 0; y < out->height; ++y)
+        for (int x = 0; x < out->width; ++x) {
+            const float x0 = (float)(out->x + x), y0 = (float)(out->y + y);
+            bool full = true, empty = false;
+            for (int i = 0; i < 4 && !empty; ++i) {
+                const float c00 = ex[i] * x0 + ey[i] * y0 + e0[i];
+                const float lo = c00 + fminf(ex[i], 0) + fminf(ey[i], 0);
+                const float hi = c00 + fmaxf(ex[i], 0) + fmaxf(ey[i], 0);
+                if (hi < 0) empty = true;
+                else if (lo < 0) full = false;
+            }
+            if (empty) continue;
+            if (full) { out->pixels[(size_t)y * out->width + x] = 255; continue; }
+            int hits = 0;
+            for (int sy = 0; sy < 4; ++sy)
+                for (int sx = 0; sx < 4; ++sx) {
+                    const float px = x0 + (sx + 0.5f) / 4, py = y0 + (sy + 0.5f) / 4;
+                    bool inside = true;
+                    for (int i = 0; i < 4 && inside; ++i) inside = ex[i] * px + ey[i] * py + e0[i] >= 0;
+                    hits += inside;
+                }
+            out->pixels[(size_t)y * out->width + x] = (uint8_t)(hits * 255 / 16);
+        }
+    return true;
+}
+
+/* ui/canopy.hpp kWedge*: the wing's ground, its x stops and alpha. */
+static const float kWedgeX[4] = {-AIRY_CANOPY_BLEED, 156.0f, 252.0f, 300.0f};
+static const float kWedgeTop[4] = {462.0f, 462.0f, 462.0f, 526.0f};
+static const float kWedgeBot[4] = {590.0f, 590.0f, 590.0f, 526.0f};
+static const float kWedgeA[4] = {0.66f, 0.34f, 0.11f, 0.0f};
+
+typedef struct { airy_canopy_point_t p; float alpha; } wedge_vertex_t;
+
+static float wedge_sample(wedge_vertex_t a, wedge_vertex_t b, wedge_vertex_t c, float x, float y) {
+    const float det = (b.p.y - c.p.y) * (a.p.x - c.p.x) + (c.p.x - b.p.x) * (a.p.y - c.p.y);
+    if (fabsf(det) < 0.0001f) return 0.0f;
+    const float u = ((b.p.y - c.p.y) * (x - c.p.x) + (c.p.x - b.p.x) * (y - c.p.y)) / det;
+    const float v = ((c.p.y - a.p.y) * (x - c.p.x) + (a.p.x - c.p.x) * (y - c.p.y)) / det;
+    const float w = 1 - u - v;
+    if (u < 0 || v < 0 || w < 0) return 0.0f;
+    return u * a.alpha + v * b.alpha + w * c.alpha;
+}
+
+bool airy_canopy_bake_wedge(int width, int height, bool left, float s,
+                            int cx1, int cy1, int cx2, int cy2, airy_canopy_a8_t *out) {
+    memset(out, 0, sizeof(*out));
+    wedge_vertex_t top[4], bottom[4];
+    airy_canopy_quad_t box;   /* only its bounding box is used */
+    float min_x = (float)width, min_y = (float)height, max_x = 0, max_y = 0;
+    for (int i = 0; i < 4; ++i) {
+        top[i].p = airy_canopy_project(width, height, left, kWedgeX[i], kWedgeTop[i], s);
+        top[i].alpha = kWedgeA[i];
+        bottom[i].p = airy_canopy_project(width, height, left, kWedgeX[i], kWedgeBot[i], s);
+        bottom[i].alpha = kWedgeA[i];
+        const airy_canopy_point_t pts[2] = {top[i].p, bottom[i].p};
+        for (int k = 0; k < 2; k++) {
+            if (pts[k].x < min_x) min_x = pts[k].x;
+            if (pts[k].x > max_x) max_x = pts[k].x;
+            if (pts[k].y < min_y) min_y = pts[k].y;
+            if (pts[k].y > max_y) max_y = pts[k].y;
+        }
+    }
+    box.p[0] = (airy_canopy_point_t){min_x - 1, min_y - 1};
+    box.p[1] = (airy_canopy_point_t){max_x + 1, min_y - 1};
+    box.p[2] = (airy_canopy_point_t){max_x + 1, max_y + 1};
+    box.p[3] = (airy_canopy_point_t){min_x - 1, max_y + 1};
+    if (cx1 < 0) cx1 = 0;
+    if (cy1 < 0) cy1 = 0;
+    if (cx2 > width) cx2 = width;
+    if (cy2 > height) cy2 = height;
+    if (!quad_box(&box, cx1, cy1, cx2, cy2, out)) return false;
+    static const float offs[2] = {0.25f, 0.75f};
+    for (int y = 0; y < out->height; ++y)
+        for (int x = 0; x < out->width; ++x) {
+            float alpha = 0;
+            for (int j = 0; j < 2; j++)
+                for (int k = 0; k < 2; k++) {
+                    const float px = out->x + x + offs[k], py = out->y + y + offs[j];
+                    float a = 0;
+                    for (int i = 0; i < 3; ++i) {
+                        float t = wedge_sample(top[i], bottom[i], top[i + 1], px, py);
+                        if (t > a) a = t;
+                        t = wedge_sample(bottom[i], bottom[i + 1], top[i + 1], px, py);
+                        if (t > a) a = t;
+                    }
+                    alpha += a / 4;
+                }
+            out->pixels[(size_t)y * out->width + x] = (uint8_t)clampf(alpha * 255, 0.0f, 255.0f);
+        }
+    return true;
+}
+
+static inline void over(uint32_t *d, uint32_t rgb, unsigned a /* 0..255 */) {
+    if (!a) return;
+    const uint32_t dst = *d;
+    const unsigned da = dst >> 24;
+    const unsigned oa = a + da * (255 - a) / 255;
+    if (!oa) { *d = 0; return; }
+    unsigned c[3];
+    for (int k = 0; k < 3; k++) {
+        const unsigned sc = (rgb >> (16 - 8 * k)) & 0xFF;
+        const unsigned dc = (dst >> (16 - 8 * k)) & 0xFF;
+        c[k] = (sc * a + dc * da * (255 - a) / 255 + oa / 2) / oa;
+        if (c[k] > 255) c[k] = 255;
+    }
+    *d = (oa << 24) | (c[0] << 16) | (c[1] << 8) | c[2];
+}
+
+void airy_canopy_blend_span(airy_canopy_surface_t *s, const airy_canopy_a8_t *m,
+                            uint32_t rgb, float opa, int x_from, int x_to) {
+    if (!s || !s->pixels || !m || !m->pixels || opa <= 0) return;
+    const unsigned k = (unsigned)lroundf(clampf(opa, 0, 1) * 256);
+    for (int y = 0; y < m->height; y++) {
+        const int sy = m->y + y - s->y;
+        if (sy < 0 || sy >= s->height) continue;
+        for (int x = 0; x < m->width; x++) {
+            const int gx = m->x + x;
+            if (gx < x_from || gx >= x_to) continue;
+            const int sx = gx - s->x;
+            if (sx < 0 || sx >= s->width) continue;
+            const unsigned a = (m->pixels[(size_t)y * m->width + x] * k) >> 8;
+            over(&s->pixels[(size_t)sy * s->width + sx], rgb, a > 255 ? 255 : a);
+        }
+    }
+}
+
+void airy_canopy_blend(airy_canopy_surface_t *s, const airy_canopy_a8_t *m, uint32_t rgb, float opa) {
+    airy_canopy_blend_span(s, m, rgb, opa, -1000000, 1000000);
+}
