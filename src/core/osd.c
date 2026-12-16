@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <log/log.h>
@@ -1519,63 +1520,101 @@ void osd_signal_update() {
 // representative for design work — no flight controller required.
 // Edit the PUT(row, col, "text") lines to try layouts, rebuild, and see it render.
 // Grid is HD_VMAX(18) rows x HD_HMAX(50) cols; (0,0) is top-left.
-/* EMULATOR ONLY: between injections, behave like a DisplayPort stream that
- * keeps arriving (on hardware every 0x15 packet resets g_osd_update_cnt and
- * refreshes the grid), so the mock screen is not cleared or read as stale. */
-void osd_emu_mock_stream(void) {
-    g_osd_update_cnt = 0;
-    fc_osd_touch();
+/* AIRYFIRM V4 stability (EMULATOR ONLY):
+ *   AIRY_CANOPY_EMU_FC_DYNAMIC  the mock FC's values move like a flight's,
+ *                               re-sent several times a second
+ *   AIRY_CANOPY_EMU_CHAOS       also cycles every 4 s through: normal, FC
+ *                               silent (stale grid), INAV variant, garbage
+ *                               cells, blank grid, warnings, video lost. */
+static bool emu_mock_silent;
+static int emu_chaos_phase(void) {
+    if (!getenv("AIRY_CANOPY_EMU_CHAOS")) return 0;
+    return (int)((time(NULL) / 4) % 8);
 }
 
 void osd_inject_mock_fc(void) {
-    /* EMULATOR ONLY. A Betaflight 4.5.3 screen as its OSD elements draw it
+    /* A Betaflight 4.5.3 screen as its OSD elements draw it
      * (src/main/osd/osd_elements.c, symbols from drivers/osd_symbols.h), so
      * the emulator exercises the same glyphs the goggle receives from a real
      * flight controller. SYNTHETIC values. */
+    static unsigned n;
+    n++;
+    const bool dynamic = getenv("AIRY_CANOPY_EMU_FC_DYNAMIC") || getenv("AIRY_CANOPY_EMU_CHAOS");
+    const int phase = emu_chaos_phase();
+    emu_mock_silent = phase == 2;
+    if (phase == 7) {
+        g_latency_locked = false;
+        rx_status[0].rx_rssi[0] = rx_status[0].rx_rssi[1] = 0xF0;
+        rx_status[1].rx_rssi[0] = rx_status[1].rx_rssi[1] = 0xE0;
+    } else if (dynamic) {
+        g_latency_locked = true;
+        for (int i = 0; i < 2; i++)
+            for (int k = 0; k < 2; k++) rx_status[i].rx_rssi[k] = (uint8_t)(0x10 + (n * (7 + i + k)) % 0x90);
+    }
+    if (emu_mock_silent) return;   /* the FC goes quiet: the grid turns stale */
     for (int i = 0; i < HD_VMAX; i++)
         for (int j = 0; j < HD_HMAX; j++)
-            fc_osd[i][j] = 0x20; // clear to spaces
+            fc_osd[i][j] = phase == 4 ? (uint16_t)(rand() & 0x1FF) : 0x20;
 #define PUT(r, c, s)                                                    \
     do {                                                                \
         const char *_p = (s);                                           \
         for (int _k = 0; _p[_k] && ((c) + _k) < HD_HMAX; _k++)          \
             fc_osd[(r)][(c) + _k] = (uint16_t)(uint8_t)_p[_k];          \
     } while (0)
-    // ---- top row: pack voltage / timer / link ----
-    PUT(0, 1, "\x92" "16.8" "\x06");   // SYM_BATT_4, main battery, SYM_VOLT
-    PUT(0, 22, "\x9c" "05:23");         // SYM_FLY_M timer
-    PUT(0, 44, "\x01" "98");            // SYM_RSSI
-    PUT(1, 1, "\x92" "3.92" "\x06");   // average cell voltage
-    PUT(1, 44, "\x7b" "2:99");          // SYM_LINK_QUALITY, CRSF rf mode : LQ
-    PUT(2, 1, " 12.40" "\x9a");         // current, SYM_AMP
-    // ---- middle: altitude / crosshair / speed ----
-    PUT(8, 1, "\x7f" "42.0" "\x0c");   // SYM_ALTITUDE ... SYM_M
-    PUT(8, 24, "-+-");
-    PUT(8, 44, "\x70" " 58" "\x9e");   // SYM_SPEED ... SYM_KPH
-    // ---- bottom: throttle / mode / capacity / gps / disarmed ----
-    // AIRY_CANOPY_EMU_FC_TOP: a pilot who keeps the bottom corners free for
-    // the Canopy wings (everything moved to the top rows).
-    const bool top = getenv("AIRY_CANOPY_EMU_FC_TOP") != NULL;
-    PUT(top ? 2 : 16, top ? 44 : 1, "\x04" " 42");           // SYM_THR
-    PUT(top ? 4 : 16, 23, "ACRO");
-    PUT(top ? 3 : 16, top ? 44 : 42, "1250" "\x07");         // SYM_MAH
-    PUT(top ? 3 : 17, 1, "\x1e\x1f" "12");                  // SYM_SAT_L SYM_SAT_R
-    PUT(12, 21, "DISARMED");
-    PUT(top ? 4 : 17, top ? 1 : 42, "R:1:25");               // OSD_VTX_CHANNEL band:chan:power
-    PUT(top ? 5 : 15, top ? 44 : 1, "\x11" "120" "\x0c");     // SYM_HOMEFLAG home distance, SYM_M
-    // AIRY_CANOPY_EMU_FC_WARN: a Betaflight warning text where osd_warnings.c
-    // draws it (e.g. "FAIL SAFE", "RSSI LOW").
-    const char *warn = getenv("AIRY_CANOPY_EMU_FC_WARN");
-    if (warn && *warn) PUT(10, 20, warn);
+    char b[32];
+    const float sag = dynamic ? (float)(n % 37) * 0.004f : 0;
+    const float cell = dynamic ? 4.20f - (float)(n % 3000) * 0.0003f - sag : 3.92f;
+    const float amps = dynamic ? 2.0f + (float)((n * 13) % 780) / 10.0f : 12.4f;
+    const int fly = dynamic ? (int)(n / 8) % 6000 : 323;
+    const int speed = dynamic ? (int)((n * 3) % 141) : 58;
+    const int lq = dynamic ? 60 + (int)(n % 40) : 99;
+    const int dist = dynamic ? (int)((n * 11) % 2500) : 120;
+    if (phase != 5) {
+        // ---- top row: pack voltage / timer / link ----
+        snprintf(b, sizeof(b), "\x92%.1f\x06", cell * 4); PUT(0, 1, b);   // SYM_BATT_4 main battery SYM_VOLT
+        snprintf(b, sizeof(b), "\x9c%02d:%02d", fly / 60, fly % 60); PUT(0, 22, b);   // SYM_FLY_M timer
+        PUT(0, 44, "\x01" "98");            // SYM_RSSI
+        snprintf(b, sizeof(b), "\x92%.2f\x06", cell); PUT(1, 1, b);       // average cell voltage
+        snprintf(b, sizeof(b), "\x7b" "2:%2d", lq > 99 ? 99 : lq); PUT(1, 44, b);   // CRSF rf mode : LQ
+        snprintf(b, sizeof(b), "%3d.%02d\x9a", (int)amps, (int)(amps * 100) % 100); PUT(2, 1, b);  // current SYM_AMP
+        // ---- middle: altitude / crosshair / speed ----
+        PUT(8, 1, "\x7f" "42.0" "\x0c");   // SYM_ALTITUDE ... SYM_M
+        PUT(8, 24, "-+-");
+        snprintf(b, sizeof(b), "\x70%3d\x9e", speed); PUT(8, 44, b);      // SYM_SPEED ... SYM_KPH
+        // ---- bottom: throttle / mode / capacity / gps / disarmed ----
+        // AIRY_CANOPY_EMU_FC_TOP: a pilot who keeps the bottom corners free for
+        // the Canopy wings (everything moved to the top rows).
+        const bool top = getenv("AIRY_CANOPY_EMU_FC_TOP") != NULL;
+        PUT(top ? 2 : 16, top ? 44 : 1, "\x04" " 42");           // SYM_THR
+        PUT(top ? 4 : 16, 23, dynamic && (n / 40) % 2 ? "ANGL" : "ACRO");
+        PUT(top ? 3 : 16, top ? 44 : 42, "1250" "\x07");         // SYM_MAH
+        PUT(top ? 3 : 17, 1, "\x1e\x1f" "12");                  // SYM_SAT_L SYM_SAT_R
+        if (!dynamic || (n / 60) % 2) PUT(12, 21, "DISARMED");
+        PUT(top ? 4 : 17, top ? 1 : 42, "R:1:25");               // OSD_VTX_CHANNEL band:chan:power
+        snprintf(b, sizeof(b), "\x11%d\x0c", dist); PUT(top ? 5 : 15, top ? 44 : 1, b);   // SYM_HOMEFLAG ... SYM_M
+        // AIRY_CANOPY_EMU_FC_WARN: a Betaflight warning text where osd_warnings.c
+        // draws it (e.g. "FAIL SAFE", "RSSI LOW").
+        const char *warn = getenv("AIRY_CANOPY_EMU_FC_WARN");
+        if (warn && *warn) PUT(10, 20, warn);
+        if (phase == 6) { PUT(10, 20, "FAIL SAFE"); PUT(11, 20, " LAND NOW"); }
+    }
 #undef PUT
     /* The VTX configuration packet the goggle would receive with it:
-     * 540p90, FC variant BTFL (msp_displayport.c parser_config layout). */
-    uint8_t config[13] = {12, 0xEE, 'B', 'T', 'F', 'L', 0, 0x84, 0, 0, 0, 0, 0x55};  /* VTX temp level 4 */
+     * 540p90, FC variant BTFL (INAV in chaos phase 3), msp_displayport.c
+     * parser_config layout; VTX temperature level 4. */
+    uint8_t config[13] = {12, 0xEE, 'B', 'T', 'F', 'L', 0, 0x84, 0, 0, 0, 0, 0x55};
+    if (phase == 3) memcpy(config + 2, "INAV", 4);
     static uint8_t lq_counter;
     config[6] = lq_counter++;
     parser_config(config);
     fc_osd_touch();
     osd_signal_update();
+}
+
+void osd_emu_mock_stream(void) {
+    if (emu_mock_silent) return;
+    g_osd_update_cnt = 0;
+    fc_osd_touch();
 }
 #endif
 

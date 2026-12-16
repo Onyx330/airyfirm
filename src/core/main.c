@@ -339,7 +339,19 @@ int main(int argc, char *argv[]) {
     time_t boot_time = time(NULL);
     bool elrs_backpack_started = false;
 
+#ifdef EMULATOR_BUILD
+    /* AIRYFIRM stability: the longest turn of the UI loop (lvgl_mutex held),
+     * logged every 10 s - a freeze or stutter shows here first. */
+    const bool emu_dynamic = getenv("AIRY_CANOPY_EMU_FC_DYNAMIC") || getenv("AIRY_CANOPY_EMU_CHAOS");
+    struct timespec loop_t0, loop_t1;
+    double loop_max = 0, loop_sum = 0;
+    unsigned loop_n = 0;
+    time_t loop_report = time(NULL);
+#endif
     for (;;) {
+#ifdef EMULATOR_BUILD
+        clock_gettime(CLOCK_MONOTONIC, &loop_t0);
+#endif
         pthread_mutex_lock(&lvgl_mutex);
         main_menu_update();
         airy_canopy_splash_update();
@@ -349,7 +361,7 @@ int main(int argc, char *argv[]) {
         osd_hdzero_update();
 #ifdef EMULATOR_BUILD
         if (!getenv("AIRY_CANOPY_EMU_NO_FC")) {
-            if (gif_cnt % 200 == 0) osd_inject_mock_fc();
+            if (gif_cnt % (emu_dynamic ? 12 : 200) == 0) osd_inject_mock_fc();
             else osd_emu_mock_stream();
         }
 #endif
@@ -359,6 +371,21 @@ int main(int argc, char *argv[]) {
         lv_timer_handler();
         source_status_timer();
         pthread_mutex_unlock(&lvgl_mutex);
+#ifdef EMULATOR_BUILD
+        clock_gettime(CLOCK_MONOTONIC, &loop_t1);
+        {
+            const double d = (loop_t1.tv_sec - loop_t0.tv_sec) * 1e3 + (loop_t1.tv_nsec - loop_t0.tv_nsec) / 1e6;
+            if (d > loop_max) loop_max = d;
+            loop_sum += d;
+            loop_n++;
+            if (time(NULL) - loop_report >= 10) {
+                LOGI("AIRY loop: turns=%u avg=%.2fms max=%.1fms", loop_n, loop_sum / (loop_n ? loop_n : 1), loop_max);
+                loop_max = loop_sum = 0;
+                loop_n = 0;
+                loop_report = time(NULL);
+            }
+        }
+#endif
 
         if (!elrs_backpack_started) {
             time_t elapsed = time(NULL) - boot_time;

@@ -7,6 +7,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <math.h>
 
 #include <log/log.h>
@@ -257,6 +258,15 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
 
     airy_diag_snapshot_t snap;
     take_snapshot(&snap);
+#ifdef EMULATOR_BUILD
+    /* AIRYFIRM stability: what one Canopy refresh costs, logged every 10 s. */
+    static uint64_t perf_report;
+    static uint32_t perf_n, perf_renders0;
+    static double perf_sum, perf_max;
+    const uint64_t perf_t0 = airy_mono_ms();
+    struct timespec pa, pb;
+    clock_gettime(CLOCK_MONOTONIC, &pa);
+#endif
     if(canopy) {
         const int i = is_fhd ? 1 : 0;
         if(layer->label) lv_obj_add_flag(layer->label,LV_OBJ_FLAG_HIDDEN);
@@ -299,6 +309,22 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         if(studio) airy_studio_update(&snap,i);
         else if(!hide_fc) canopy_yield_to_fc(i);
         else canopy_yielded[0] = canopy_yielded[1] = false;
+#ifdef EMULATOR_BUILD
+        clock_gettime(CLOCK_MONOTONIC, &pb);
+        {
+            const double d = (pb.tv_sec - pa.tv_sec) * 1e3 + (pb.tv_nsec - pa.tv_nsec) / 1e6;
+            perf_sum += d; perf_n++;
+            if (d > perf_max) perf_max = d;
+            if (!perf_report) perf_report = perf_t0;
+            if (perf_t0 - perf_report >= 10000) {
+                LOGI("AIRY canopy perf: refreshes=%u renders=%u avg=%.1fms max=%.1fms hidden=%d",
+                     perf_n, airy_canopy_view_renders() - perf_renders0, perf_sum / perf_n, perf_max,
+                     (int)osd_fc_hidden());
+                perf_report = perf_t0; perf_n = 0; perf_sum = perf_max = 0;
+                perf_renders0 = airy_canopy_view_renders();
+            }
+        }
+#endif
         return;
     }
     airy_canopy_view_hide();

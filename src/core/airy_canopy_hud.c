@@ -169,11 +169,70 @@ static void panel_text(const ctx_t *c, const char *text, bool left, float x, flo
     panel_text_span(c, text, left, x, y, size, right_align, rgb, alpha, -1000000, 1000000);
 }
 
+/* AIRYFIRM stability: the wing's quads (rails, track segments, rules) keep
+ * their geometry from one repaint to the next - only colour and opacity
+ * change - so each coverage mask is kept, keyed by its exact corners and
+ * clip. The same key gives the same bytes: the picture is unchanged, and a
+ * repaint no longer re-rasterizes ~100 quads a wing. Bounded in entries and
+ * bytes; past the bound a mask is made and dropped as before. */
+#define QUAD_CACHE 512
+#define QUAD_CACHE_PROBE 8
+#define QUAD_CACHE_MAX_BYTES (2u * 1024u * 1024u)
+_Static_assert(sizeof(airy_canopy_quad_t) == 8 * sizeof(float), "quad key has no padding");
+typedef struct {
+    airy_canopy_quad_t q;
+    int clip[4];
+    bool used, ok;
+    uint32_t age;
+    airy_canopy_a8_t mask;
+} quad_entry_t;
+static quad_entry_t quad_cache[QUAD_CACHE];
+static size_t quad_cache_bytes;
+static uint32_t quad_tick, quad_misses;
+
+static uint32_t quad_hash(const airy_canopy_quad_t *q, const int clip[4]) {
+    uint32_t h = 2166136261u;
+    const uint8_t *b = (const uint8_t *)q;
+    for (size_t i = 0; i < sizeof(*q); i++) h = (h ^ b[i]) * 16777619u;
+    b = (const uint8_t *)clip;
+    for (size_t i = 0; i < 4 * sizeof(int); i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+static void quad_drop(quad_entry_t *e) {
+    if (e->used && e->mask.pixels) quad_cache_bytes -= (size_t)e->mask.width * e->mask.height;
+    airy_canopy_a8_free(&e->mask);
+    e->used = e->ok = false;
+}
+
 static void fill_quad(const ctx_t *c, airy_canopy_quad_t q, rgbf_t rgb, float opa) {
-    airy_canopy_a8_t m;
-    if (airy_canopy_quad_mask(&q, c->cx1, c->cy1, c->cx2, c->cy2, &m))
-        airy_canopy_blend(c->s, &m, pack(rgb), opa);
-    airy_canopy_a8_free(&m);
+    const int clip[4] = {c->cx1, c->cy1, c->cx2, c->cy2};
+    const uint32_t h = quad_hash(&q, clip);
+    quad_entry_t *slot = NULL;
+    for (int k = 0; k < QUAD_CACHE_PROBE; k++) {
+        quad_entry_t *e = &quad_cache[(h + (uint32_t)k) % QUAD_CACHE];
+        if (e->used && !memcmp(&e->q, &q, sizeof(q)) && !memcmp(e->clip, clip, sizeof(clip))) {
+            e->age = ++quad_tick;
+            if (e->ok) airy_canopy_blend(c->s, &e->mask, pack(rgb), opa);
+            return;
+        }
+        if (!slot || !e->used || (slot->used && e->age < slot->age)) slot = e;   /* empty first, else the oldest */
+    }
+    quad_misses++;
+    airy_canopy_a8_t m = {0};
+    const bool ok = airy_canopy_quad_mask(&q, clip[0], clip[1], clip[2], clip[3], &m);
+    if (ok) airy_canopy_blend(c->s, &m, pack(rgb), opa);
+    const size_t bytes = ok && m.pixels ? (size_t)m.width * m.height : 0;
+    quad_drop(slot);
+    if (quad_cache_bytes + bytes > QUAD_CACHE_MAX_BYTES) { airy_canopy_a8_free(&m); return; }
+    slot->q = q;
+    memcpy(slot->clip, clip, sizeof(clip));
+    slot->used = true;
+    slot->ok = ok;
+    slot->age = ++quad_tick;
+    slot->mask = m;          /* owned by the cache now */
+    if (!ok) airy_canopy_a8_free(&slot->mask);
+    quad_cache_bytes += bytes;
 }
 
 static airy_canopy_point_t P(const ctx_t *c, float x, float y) {
@@ -257,7 +316,11 @@ static const airy_canopy_a8_t *wedge(int w, int h, bool left, float s) {
     return wedges[i].valid ? &wedges[i].mask : NULL;
 }
 
+uint32_t airy_canopy_hud_quad_rasterizations(void) { return quad_misses; }
+
 void airy_canopy_hud_release(void) {
+    for (int i = 0; i < QUAD_CACHE; i++) quad_drop(&quad_cache[i]);
+    quad_cache_bytes = 0;
     for (int i = 0; i < 2; i++) { airy_canopy_a8_free(&wedges[i].mask); wedges[i].valid = false; }
     for (int i = 0; i < TEXT_CACHE; i++) { airy_canopy_a8_free(&text_cache[i].mask); text_cache[i].used = 0; }
 }

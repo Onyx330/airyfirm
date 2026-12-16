@@ -96,5 +96,7 @@ void airy_canopy_draw_flat_text(airy_canopy_surface_t *s, const char *text, floa
 
 /* Releases the cached ground and text masks. */
 void airy_canopy_hud_release(void);
+/* Quad coverage masks made so far (cache misses); a steady panel makes none. */
+uint32_t airy_canopy_hud_quad_rasterizations(void);
 /* Text strings warped so far (the rest came from the cache). */
 uint32_t airy_canopy_hud_text_rasterizations(void);

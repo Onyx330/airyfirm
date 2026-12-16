@@ -7,8 +7,10 @@
 static void figure(airy_canopy_figure_t *f, bool known, const char *value, const char *unit, bool stale) {
     f->shown = true;
     f->known = known;
-    snprintf(f->value, sizeof(f->value), "%s", known ? value : "--");
-    snprintf(f->unit, sizeof(f->unit), "%s", known ? unit : "");
+    /* Bounded on purpose: a figure is never longer than its slot. */
+    _Static_assert(sizeof(f->value) == 16 && sizeof(f->unit) == 8, "figure text sizes");
+    snprintf(f->value, sizeof(f->value), "%.15s", known ? value : "--");
+    snprintf(f->unit, sizeof(f->unit), "%.7s", known ? unit : "");
     f->stale = stale;
 }
 
@@ -28,7 +30,8 @@ static void text(airy_canopy_row_t *r, const char *s, int alert, int gap) {
     p->kind = AIRY_CANOPY_PART_TEXT;
     p->alert = (uint8_t)alert;
     p->gap = (uint8_t)gap;
-    snprintf(p->text, sizeof(p->text), "%s", s);
+    _Static_assert(sizeof(p->text) == 40, "row part text size");
+    snprintf(p->text, sizeof(p->text), "%.39s", s);
 }
 
 /* ui/canopy.hpp temperature_alert: amber from 70 C, red from 85 C. */
@@ -100,7 +103,9 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
         }
     }
     l->recording = s && s->rec_active;
-    l->rec_dot = (now / 500) % 2 == 0;
+    /* Blinks only while recording: an idle wing must not change (and be
+     * repainted) every 500 ms. */
+    l->rec_dot = l->recording && (now / 500) % 2 == 0;
     l->rows[0].shown = true;
     l->rows[0].icon = AIRY_CANOPY_ICON_DRONE;
     if (fc_ok && fc->have_mode) text(&l->rows[0], fc->mode, 0, 0);

@@ -120,7 +120,7 @@ static const char *const kModes[] = {"!FS!", "RESC", "HEAD", "ANGL", "HOR", "ATR
 void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *variant,
                        uint64_t grid_at, uint64_t now, airy_fc_telem_t *t) {
     if (!t) return;
-    if (!variant || memcmp(variant, "BTFL", 4)) {
+    if (!variant || strncmp(variant, "BTFL", 4)) {
         const uint32_t amb = t->ambiguous;
         airy_fc_telem_reset(t);
         t->status = AIRY_FC_UNSUPPORTED;
