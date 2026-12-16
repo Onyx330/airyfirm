@@ -46,6 +46,9 @@ enum {
 
 static lv_coord_t col_dsc[] = {UI_OSD_COLS};
 static lv_coord_t row_dsc[] = {UI_OSD_ROWS};
+/* The note spans two rows after ROW_COUNT: the template must hold them, or
+ * LVGL's grid reads past row_dsc (the V0.6 Record Option overflow class). */
+_Static_assert(ROW_USER_HINT + 2 <= GRID_DSC_TRACKS(row_dsc), "OSD note outside the grid template");
 
 static btn_group_t btn_group_osd_orbit;
 static btn_group_t btn_group_osd_mode;
