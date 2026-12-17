@@ -152,6 +152,11 @@ int main(int argc, char **argv) {
                 airy_canopy_draw_panel(&surf, 1280, 720, 1.0f, left, left ? &l : &r, &airy_canopy_theme_airy);
                 const double d = ms_since(&t0);
                 render_ms += d; if (d > render_max) render_max = d;
+                if (getenv("FUZZ_HASH")) {      /* differential runs: one hash per render */
+                    uint64_t hsh = 1469598103934665603ull;
+                    for (size_t q = 0; q < (size_t)w * h; q++) { hsh ^= surf.pixels[q]; hsh *= 1099511628211ull; }
+                    printf("%016llx\n", (unsigned long long)hsh);
+                }
                 renders++;
                 free(surf.pixels);
             }

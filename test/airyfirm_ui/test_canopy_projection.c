@@ -139,7 +139,20 @@ static void test_draw_bounds(void) {
     airy_canopy_hud_release();
 }
 
+/* The divide-free division the compositor uses: exact for every numerator it
+ * can see (< 2^17) and every divisor 1..255. */
+static void test_div_small(void) {
+    for (unsigned d = 1; d < 256; d++)
+        for (unsigned n = 0; n < (1u << 17); n++)
+            if (airy_canopy_div_small(n, d) != n / d) {
+                printf("div_small(%u, %u) = %u, not %u\n", n, d, airy_canopy_div_small(n, d), n / d);
+                assert(0);
+            }
+    assert(airy_canopy_div_small(5, 0) == 0);
+}
+
 int main(void) {
+    test_div_small();
     test_projection_matches_upstream();
     test_mirror();
     test_bad_quads();

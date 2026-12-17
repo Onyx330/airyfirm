@@ -59,3 +59,5 @@ void airy_canopy_blend(airy_canopy_surface_t *s, const airy_canopy_a8_t *m,
 /* Composite a mask, only where screen x is in [x_from, x_to). */
 void airy_canopy_blend_span(airy_canopy_surface_t *s, const airy_canopy_a8_t *m,
                             uint32_t rgb, float opa, int x_from, int x_to);
+/* floor(n / d), d in 1..255, n < 2^17, without a divide instruction (0 for d == 0). */
+unsigned airy_canopy_div_small(unsigned n, unsigned d);

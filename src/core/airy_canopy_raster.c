@@ -227,17 +227,96 @@ bool airy_canopy_bake_wedge(int width, int height, bool left, float s,
     return true;
 }
 
+/* floor(n / d) for d in 1..255 and n < 2^17 without a divide: n * ceil(2^32 / d)
+ * >> 32 is exact there (the error n * (ceil(2^32/d) * d - 2^32) / 2^32 stays
+ * below 1/d; checked for every n and d by test_canopy_projection). The BoxPro
+ * toolchain targets Cortex-A9, which has no divide instruction: each '/' by a
+ * variable was a __udivsi3 call, three per blended pixel (stability round 3). */
+static const uint64_t kRecip[256] = {
+    0x0ull, 0x100000000ull, 0x80000000ull, 0x55555556ull,
+    0x40000000ull, 0x33333334ull, 0x2aaaaaabull, 0x24924925ull,
+    0x20000000ull, 0x1c71c71dull, 0x1999999aull, 0x1745d175ull,
+    0x15555556ull, 0x13b13b14ull, 0x12492493ull, 0x11111112ull,
+    0x10000000ull, 0xf0f0f10ull, 0xe38e38full, 0xd79435full,
+    0xccccccdull, 0xc30c30dull, 0xba2e8bbull, 0xb21642dull,
+    0xaaaaaabull, 0xa3d70a4ull, 0x9d89d8aull, 0x97b425full,
+    0x924924aull, 0x8d3dcb1ull, 0x8888889ull, 0x8421085ull,
+    0x8000000ull, 0x7c1f07dull, 0x7878788ull, 0x7507508ull,
+    0x71c71c8ull, 0x6eb3e46ull, 0x6bca1b0ull, 0x6906907ull,
+    0x6666667ull, 0x63e7064ull, 0x6186187ull, 0x5f417d1ull,
+    0x5d1745eull, 0x5b05b06ull, 0x590b217ull, 0x572620bull,
+    0x5555556ull, 0x539782aull, 0x51eb852ull, 0x5050506ull,
+    0x4ec4ec5ull, 0x4d4873full, 0x4bda130ull, 0x4a7904bull,
+    0x4924925ull, 0x47dc120ull, 0x469ee59ull, 0x456c798ull,
+    0x4444445ull, 0x4325c54ull, 0x4210843ull, 0x4104105ull,
+    0x4000000ull, 0x3f03f04ull, 0x3e0f83full, 0x3d22636ull,
+    0x3c3c3c4ull, 0x3b5cc0full, 0x3a83a84ull, 0x39b0ad2ull,
+    0x38e38e4ull, 0x381c0e1ull, 0x3759f23ull, 0x369d037ull,
+    0x35e50d8ull, 0x3531dedull, 0x3483484ull, 0x33d91d3ull,
+    0x3333334ull, 0x3291620ull, 0x31f3832ull, 0x3159722ull,
+    0x30c30c4ull, 0x3030304ull, 0x2fa0be9ull, 0x2f14991ull,
+    0x2e8ba2full, 0x2e05c0cull, 0x2d82d83ull, 0x2d02d03ull,
+    0x2c8590cull, 0x2c0b02dull, 0x2b93106ull, 0x2b1da47ull,
+    0x2aaaaabull, 0x2a3a0feull, 0x29cbc15ull, 0x295fad5ull,
+    0x28f5c29ull, 0x288df0dull, 0x2828283ull, 0x27c4598ull,
+    0x2762763ull, 0x2702703ull, 0x26a43a0ull, 0x2647c6aull,
+    0x25ed098ull, 0x2593f6aull, 0x253c826ull, 0x24e6a18ull,
+    0x2492493ull, 0x243f6f1ull, 0x23ee090ull, 0x239e0d6ull,
+    0x234f72dull, 0x2302303ull, 0x22b63ccull, 0x226b903ull,
+    0x2222223ull, 0x21d9eaeull, 0x2192e2aull, 0x214d022ull,
+    0x2108422ull, 0x20c49bbull, 0x2082083ull, 0x2040811ull,
+    0x2000000ull, 0x1fc07f1ull, 0x1f81f82ull, 0x1f4465aull,
+    0x1f07c20ull, 0x1ecc07cull, 0x1e9131bull, 0x1e573adull,
+    0x1e1e1e2ull, 0x1de5d6full, 0x1dae608ull, 0x1d77b66ull,
+    0x1d41d42ull, 0x1d0cb59ull, 0x1cd8569ull, 0x1ca4b31ull,
+    0x1c71c72ull, 0x1c3f8f1ull, 0x1c0e071ull, 0x1bdd2b9ull,
+    0x1bacf92ull, 0x1b7d6c4ull, 0x1b4e81cull, 0x1b20365ull,
+    0x1af286cull, 0x1ac5702ull, 0x1a98ef7ull, 0x1a6d01bull,
+    0x1a41a42ull, 0x1a16d40ull, 0x19ec8eaull, 0x19c2d15ull,
+    0x199999aull, 0x1970e50ull, 0x1948b10ull, 0x1920fb5ull,
+    0x18f9c19ull, 0x18d3019ull, 0x18acb91ull, 0x1886e60ull,
+    0x1861862ull, 0x183c978ull, 0x1818182ull, 0x17f4060ull,
+    0x17d05f5ull, 0x17ad221ull, 0x178a4c9ull, 0x1767dcfull,
+    0x1745d18ull, 0x1724288ull, 0x1702e06ull, 0x16e1f77ull,
+    0x16c16c2ull, 0x16a13ceull, 0x1681682ull, 0x1661ec7ull,
+    0x1642c86ull, 0x1623fa8ull, 0x1605817ull, 0x15e75bcull,
+    0x15c9883ull, 0x15ac057ull, 0x158ed24ull, 0x1571ed4ull,
+    0x1555556ull, 0x1539095ull, 0x151d07full, 0x1501502ull,
+    0x14e5e0bull, 0x14cab89ull, 0x14afd6bull, 0x149539full,
+    0x147ae15ull, 0x1460cbdull, 0x1446f87ull, 0x142d663ull,
+    0x1414142ull, 0x13fb014ull, 0x13e22ccull, 0x13c995bull,
+    0x13b13b2ull, 0x13991c3ull, 0x1381382ull, 0x13698e0ull,
+    0x13521d0ull, 0x133ae46ull, 0x1323e35ull, 0x130d191ull,
+    0x12f684cull, 0x12e025dull, 0x12c9fb5ull, 0x12b404bull,
+    0x129e413ull, 0x1288b02ull, 0x127350cull, 0x125e228ull,
+    0x124924aull, 0x1234568ull, 0x121fb79ull, 0x120b471ull,
+    0x11f7048ull, 0x11e2ef4ull, 0x11cf06bull, 0x11bb4a5ull,
+    0x11a7b97ull, 0x1194539ull, 0x1181182ull, 0x116e069ull,
+    0x115b1e6ull, 0x11485f1ull, 0x1135c82ull, 0x112358full,
+    0x1111112ull, 0x10fef02ull, 0x10ecf57ull, 0x10db20bull,
+    0x10c9715ull, 0x10b7e6full, 0x10a6811ull, 0x10953f4ull,
+    0x1084211ull, 0x1073261ull, 0x10624deull, 0x1051980ull,
+    0x1041042ull, 0x103091cull, 0x1020409ull, 0x1010102ull,
+};
+static inline unsigned div_small(unsigned n, unsigned d) { return (unsigned)(((uint64_t)n * kRecip[d]) >> 32); }
+
+unsigned airy_canopy_div_small(unsigned n, unsigned d) { return d ? div_small(n, d) : 0; }
+
 static inline void over(uint32_t *d, uint32_t rgb, unsigned a /* 0..255 */) {
     if (!a) return;
     const uint32_t dst = *d;
     const unsigned da = dst >> 24;
+    /* Exact shortcuts of the general case below: an opaque source gives
+     * oa = 255 and c = (sc * 255 + 127) / 255 = sc; an empty destination
+     * gives oa = a and c = (sc * a + a / 2) / a = sc. */
+    if (a == 255 || da == 0) { *d = (a == 255 ? 0xFF000000u : (uint32_t)a << 24) | (rgb & 0xFFFFFFu); return; }
     const unsigned oa = a + da * (255 - a) / 255;
     if (!oa) { *d = 0; return; }
     unsigned c[3];
     for (int k = 0; k < 3; k++) {
         const unsigned sc = (rgb >> (16 - 8 * k)) & 0xFF;
         const unsigned dc = (dst >> (16 - 8 * k)) & 0xFF;
-        c[k] = (sc * a + dc * da * (255 - a) / 255 + oa / 2) / oa;
+        c[k] = div_small(sc * a + dc * da * (255 - a) / 255 + oa / 2, oa);
         if (c[k] > 255) c[k] = 255;
     }
     *d = (oa << 24) | (c[0] << 16) | (c[1] << 8) | c[2];
@@ -247,16 +326,22 @@ void airy_canopy_blend_span(airy_canopy_surface_t *s, const airy_canopy_a8_t *m,
                             uint32_t rgb, float opa, int x_from, int x_to) {
     if (!s || !s->pixels || !m || !m->pixels || opa <= 0) return;
     const unsigned k = (unsigned)lroundf(clampf(opa, 0, 1) * 256);
+    /* The columns where the mask, [x_from, x_to) and the surface overlap,
+     * once per mask instead of per pixel (same pixels, same order). */
+    int gx0 = m->x, gx1 = m->x + m->width;
+    if (gx0 < x_from) gx0 = x_from;
+    if (gx0 < s->x) gx0 = s->x;
+    if (gx1 > x_to) gx1 = x_to;
+    if (gx1 > s->x + s->width) gx1 = s->x + s->width;
+    if (gx0 >= gx1) return;
     for (int y = 0; y < m->height; y++) {
         const int sy = m->y + y - s->y;
         if (sy < 0 || sy >= s->height) continue;
-        for (int x = 0; x < m->width; x++) {
-            const int gx = m->x + x;
-            if (gx < x_from || gx >= x_to) continue;
-            const int sx = gx - s->x;
-            if (sx < 0 || sx >= s->width) continue;
-            const unsigned a = (m->pixels[(size_t)y * m->width + x] * k) >> 8;
-            over(&s->pixels[(size_t)sy * s->width + sx], rgb, a > 255 ? 255 : a);
+        const uint8_t *src = m->pixels + (size_t)y * m->width + (gx0 - m->x);
+        uint32_t *dst = s->pixels + (size_t)sy * s->width + (gx0 - s->x);
+        for (int i = 0, n = gx1 - gx0; i < n; i++) {
+            const unsigned a = (src[i] * k) >> 8;
+            if (a) over(&dst[i], rgb, a > 255 ? 255 : a);
         }
     }
 }
