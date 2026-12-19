@@ -56,7 +56,7 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
 
     /* ---- LEFT: the aircraft ---- */
     const bool fc_ok = fc && fc->status == 0;
-    const bool stale = !fc || !fc->fresh;
+    const bool stale = !fc || !fc->fresh || fc->still;   /* dimmed: perhaps no longer live */
     /* kestrel-gnd: the headline is the cell (per cell by default), else the
      * pack; the flight pack's warning colours it, LAND NOW blinking. */
     const int alert = fc_ok ? fc->batt_alert : 0;
@@ -193,19 +193,19 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
         else snprintf(buf, sizeof(buf), " \xe2\x80\xa2 ~%dC%s", vtx_c, at_least ? "+" : "");
         text(&r->rows[0], buf, heat ? 2 : at_least ? 1 : 0, 0);
     }
-    /* The video row, as kestrel-gnd's rate_line: rate, latency, mode. */
+    /* The video row, as kestrel-gnd's rate_line: rate, latency, mode. The
+     * received rate cannot be measured on HDZero: N/A, never a nominal. */
     r->rows[1].shown = true;
     r->rows[1].icon = AIRY_CANOPY_ICON_GOGGLES;
     const char *mode = airy_diag_video_mode_name(s ? s->cam_mode : -1);
     const bool mode_known = hdzero && s->cam_reported && mode[0] != 'N';
     if (locked && mode_known) {
-        const int mbps10 = airy_est_mbps10(s->bw_narrow == 1);
         const int ms = airy_est_latency_ms(airy_est_mode_fps(mode));
         char lat[16] = "--";
         if (ms > 0) snprintf(lat, sizeof(lat), "~%dms", ms);
-        snprintf(buf, sizeof(buf), "~%dMbps \xe2\x80\xa2 %s \xe2\x80\xa2 %s", (mbps10 + 5) / 10, lat, mode);
+        snprintf(buf, sizeof(buf), "Mbps N/A \xe2\x80\xa2 %s \xe2\x80\xa2 %s", lat, mode);
     } else {
-        snprintf(buf, sizeof(buf), "-- \xe2\x80\xa2 -- \xe2\x80\xa2 %s", mode_known ? mode : "--");
+        snprintf(buf, sizeof(buf), "Mbps N/A \xe2\x80\xa2 -- \xe2\x80\xa2 %s", mode_known ? mode : "--");
     }
     text(&r->rows[1], buf, 0, 0);
     /* The right blade's word when the picture is not locked (kestrel: IDLE,

@@ -41,7 +41,7 @@ static void test_nothing_known(void) {
     assert(!r.figures[0].known && !strcmp(r.figures[0].value, "--"));
     assert(!r.figures[1].known);
     assert(r.tracks[0].level == 0 && r.tracks[1].level == 0);
-    assert(row_has(&r.rows[1], "-- \xe2\x80\xa2 -- \xe2\x80\xa2 --"));   /* rate, latency, mode */
+    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 -- \xe2\x80\xa2 --"));   /* rate, latency, mode */
     assert(!strcmp(r.state, "IDLE"));        /* not locked */
 }
 
@@ -71,8 +71,9 @@ static void test_known(void) {
     assert(!strcmp(r.tracks[1].label, "VIDEO") && r.tracks[1].level == 0.75f &&
            r.tracks[1].segments == AIRY_CANOPY_SEGS_THIN && r.tracks[1].link_alert == 0);
     assert(row_has(&r.rows[0], "VTX 5658MHz") && r.rows[0].nparts == 1);    /* no power, no temp reported */
-    /* Estimates carry "~": 540p90 is 1000/90 + 3 = 14 ms; wide ~25 Mbps. */
-    assert(row_has(&r.rows[1], "~25Mbps \xe2\x80\xa2 ~14ms \xe2\x80\xa2 540p90"));
+    /* Estimates carry "~": 540p90 is 1000/90 + 3 = 14 ms; the received
+     * rate has no counter: N/A, never a number. */
+    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 ~14ms \xe2\x80\xa2 540p90"));
     assert(r.state[0] == 0 && r.dim == 1.0f);
     /* The link's dB: the best antenna of a valid receiver, never of an invalid one. */
     s.rx_valid[0] = false; s.rx_valid[1] = true;
@@ -92,17 +93,17 @@ static void test_known(void) {
     s.vtx_temp_raw = 0x04;                                     /* bit 7 clear: not reported */
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
     assert(r.rows[0].nparts == 1);
-    /* Narrow: the rate scaled; a weak link turns the VIDEO track amber, then red. */
+    /* Narrow: still no rate; a weak link turns the VIDEO track amber, then red. */
     s.bw_narrow = 1; s.vlq = 3;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
-    assert(row_has(&r.rows[1], "~16Mbps") && r.tracks[1].link_alert == 1);
+    assert(row_has(&r.rows[1], "Mbps N/A") && r.tracks[1].link_alert == 1);
     s.vlq = 1;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
     assert(r.tracks[1].link_alert == 2);
     /* Not locked: no estimate is made for a picture that is not there. */
     s.llock = false;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
-    assert(row_has(&r.rows[1], "-- \xe2\x80\xa2 -- \xe2\x80\xa2 540p90") && !strcmp(r.state, "IDLE"));
+    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 -- \xe2\x80\xa2 540p90") && !strcmp(r.state, "IDLE"));
     /* The mode is only shown once the VTX has reported it. */
     s.cam_reported = false;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);

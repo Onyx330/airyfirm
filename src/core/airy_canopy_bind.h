@@ -12,7 +12,7 @@
  *   right wing, the links: speed and home distance (Betaflight, GPS), the
  *     link's dB (~, from raw RSSI), RC LQ (Betaflight), VIDEO (receiver VLQ),
  *     "VTX <MHz> * <mW> * ~<C>" (configured channel, Betaflight's VTX
- *     element, VTX temperature level), "~Mbps * ~ms * <mode>" (estimates,
+ *     element, VTX temperature level), "Mbps N/A * ~ms * <mode>" (ms an estimate,
  *     the mode the VTX reported).
  */
 #pragma once

@@ -12,9 +12,9 @@
  *            goggle side; 1000/90 + 3 = 14.1. HDZero latency is fixed (does
  *            not depend on the signal), so the model follows the frame rate
  *            the VTX reports. Not a measurement.
- *   Mbps     HDZero sends at a fixed rate; no official figure exists. The
- *            ~25 Mbps (wide) is a third-party figure; narrow is scaled by an
- *            assumed 17/27 MHz occupied bandwidth. The weakest estimate here.
+ *   Mbps     none. No received-byte or packet counter is reachable from the
+ *            goggle (docs/AIRYFIRM_V4_PHASE5_RX_MBPS_TR.md) and no official
+ *            figure exists, so the Canopy shows "Mbps N/A".
  *   dB       relative signal margin from the DM5680 raw RSSI code (higher
  *            code = weaker; the stock antenna bars step every 0x20 codes),
  *            6 dB per bar step, 0 dB at the 1-bar threshold. Uncalibrated:
@@ -32,8 +32,6 @@
 int airy_est_mode_fps(const char *mode_name);
 /* Estimated glass-to-glass latency in whole ms for a frame rate; -1 if fps <= 0. */
 int airy_est_latency_ms(int fps);
-/* Estimated link bitrate in tenths of Mbps for the bandwidth; never 0. */
-int airy_est_mbps10(bool narrow);
 /* Relative signal margin in dB for a raw DM5680 RSSI code (0..30). */
 int airy_est_margin_db(uint8_t raw);
 /* VTX temperature estimate from the vtxTempInfo byte (bit 7 valid, bit 6

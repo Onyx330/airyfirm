@@ -31,6 +31,7 @@
 
 #define AIRY_FC_HOLD_MS 1500
 #define AIRY_FC_FRESH_MS 2000
+#define AIRY_FC_STILL_MS 5000
 #define AIRY_FC_SCREEN_TEXT 8    /* letters/digits that make a text-only grid a Betaflight screen */
 
 /* Betaflight 4.5.3 src/main/drivers/osd_symbols.h */
@@ -45,6 +46,7 @@
 #define BF_SYM_SAT_L 0x1E
 #define BF_SYM_SAT_R 0x1F
 #define BF_SYM_SPEED 0x70
+#define BF_SYM_TEMPERATURE 0x7A
 #define BF_SYM_LINK_QUALITY 0x7B
 #define BF_SYM_KM 0x7D
 #define BF_SYM_MILES 0x7E
@@ -84,6 +86,11 @@ typedef struct {
      * draws text only, none of the live elements. The Canopy cannot read
      * them, so Betaflight's OSD must stay visible while one is up. */
     bool fc_screen; uint64_t fc_screen_at;
+    /* The VTX keeps resending the last rows it has after the FC goes silent
+     * (hdzero-vtx msp_task: osd_ready is never cleared), so packets say
+     * nothing about the FC. A live screen changes (timers, current): one that
+     * has not for AIRY_FC_STILL_MS may be a dead FC's, and is not trusted. */
+    bool still; uint32_t grid_hash; uint64_t changed_at;
 } airy_fc_telem_t;
 
 void airy_fc_telem_reset(airy_fc_telem_t *t);

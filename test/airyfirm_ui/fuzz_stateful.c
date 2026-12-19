@@ -352,7 +352,7 @@ int main(int argc, char **argv) {
         }
         if (clean && !menu) {
             bool live = false;
-            for (int e = 0; e < E_N; e++) live |= vis.shown[e] && e != E_MAH && e != E_WARN && e != E_BATT;
+            for (int e = 0; e < E_N; e++) live |= vis.shown[e] && e != E_MAH && e != E_WARN && e != E_BATT && e != E_MODE && e != E_VTX;
             if (live) CHECK(!(fc.fc_screen && fc.fc_screen_at == now), "flight screen taken for a Betaflight screen");
         }
         if (clean) {

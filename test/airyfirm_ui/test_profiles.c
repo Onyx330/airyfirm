@@ -142,6 +142,7 @@ static void test_migration_and_persistence(void) {
     assert(s.diag_level == AIRY_DIAG_COMPACT);
     assert(s.diag_pos == AIRY_DIAG_POS_TOP_RIGHT);
     assert(s.canopy_hybrid); /* Original FC OSD remains primary by default. */
+    assert(s.canopy_43);     /* the Canopy is on 4:3 by default, whatever the OSD mode (1 = 16:9 here) */
 
     /* Round trip. */
     assert(airy_settings_put_profile(&s, AIRY_PROFILE_RACE, ini));
@@ -150,11 +151,12 @@ static void test_migration_and_persistence(void) {
     assert(airy_settings_put_diag_level(&s, AIRY_DIAG_ADVANCED, ini));
     assert(airy_settings_put_diag_pos(&s, AIRY_DIAG_POS_BOTTOM_LEFT, ini));
     assert(ini_putl("airy", "canopy_hybrid", 1, ini));
+    assert(ini_putl("airy", "canopy_43", 0, ini));
     airy_setting_t r;
     airy_settings_load(&r, ini); /* "restart" */
     assert(r.profile == AIRY_PROFILE_RACE && r.theme == AIRY_THEME_WHITE && r.diag_enabled &&
            r.diag_level == AIRY_DIAG_ADVANCED && r.diag_pos == AIRY_DIAG_POS_BOTTOM_LEFT);
-    assert(r.canopy_hybrid);
+    assert(r.canopy_hybrid && !r.canopy_43);
 
     /* Unrelated settings untouched. */
     assert(ini_getl("osd", "embedded_mode", -1, ini) == 1);

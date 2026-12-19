@@ -16,6 +16,8 @@
 #include "core/airy_metrics.h"
 #include "core/airy_canopy_projection.h"
 #include "core/airy_canopy_bind.h"
+#include "core/airy_canopy_layout.h"
+#include "core/airy_fc_mask.h"
 #include "core/airy_fc_osd.h"
 #include "ui/airy_canopy_view.h"
 #include "ui/airy_diag_studio.h"
@@ -112,7 +114,7 @@ void airy_diag_overlay_init(lv_obj_t *layer_hd, int hd_w, int hd_h,
 void airy_diag_overlay_hide(void) {
     airy_studio_hide();
     airy_canopy_view_hide();
-    osd_fc_set_hidden(false);   /* Betaflight's OSD is back whenever the Canopy is off */
+    osd_fc_set_mask(NULL, NULL);   /* Betaflight's OSD is back whenever the Canopy is off */
     for (int i = 0; i < 2; i++) {
         have_pos[i] = false;
         if (layers[i].label && !lv_obj_has_flag(layers[i].label, LV_OBJ_FLAG_HIDDEN))
@@ -199,8 +201,18 @@ static void take_snapshot(airy_diag_snapshot_t *s) {
  * the cell clears - the FC OSD keeps priority, and nothing it draws is moved
  * or removed. Reversible: the wing returns by itself. */
 static bool canopy_yielded[2];
+static uint64_t canopy_hit_at[2];   /* a blinking message must not blink the wing */
 static uint32_t canopy_yield_count;
-static void canopy_yield_to_fc(int layer) {
+#define CANOPY_YIELD_HOLD_MS 1500
+
+bool airy_canopy_ratio43(void) {
+    const camera_video_t cam = camera_video_snapshot();
+    return airy_canopy_layout_43(g_setting.airy.canopy_43,
+                                 g_source_info.source == SOURCE_HDZERO && camera_video_is_reported(), cam.is_43);
+}
+
+/* hide/built_for: the cells about to be blanked (airy_fc_mask.h), or NULL. */
+static void canopy_yield_to_fc(int layer, const uint8_t *hide, const uint16_t *built_for) {
     static uint16_t cells[HD_VMAX * HD_HMAX];
     airy_fc_grid_t g;
     osd_fc_grid_snapshot(layer, cells, &g.rows, &g.cols, &g.cell_w, &g.cell_h, &g.off_x, &g.off_y);
@@ -209,6 +221,7 @@ static void canopy_yield_to_fc(int layer) {
         const uint32_t *px;
         if (!airy_canopy_view_wing(layer, side == 0, &x, &y, &w, &h, &px)) {
             canopy_yielded[side] = false;
+            canopy_hit_at[side] = 0;
             continue;
         }
         int hits = 0;
@@ -216,6 +229,7 @@ static void canopy_yield_to_fc(int layer) {
             for (int col = 0; col < g.cols && !hits; col++) {
                 const uint16_t v = cells[row * g.cols + col];
                 if (v == 0x00 || v == 0x20) continue;
+                if (hide && airy_fc_cell_hidden(hide[row * g.cols + col], built_for[row * g.cols + col], v)) continue;
                 const int cx1 = g.off_x + col * g.cell_w, cy1 = g.off_y + row * g.cell_h;
                 const int ax = cx1 > x ? cx1 : x, ay = cy1 > y ? cy1 : y;
                 const int bx = cx1 + g.cell_w < x + w ? cx1 + g.cell_w : x + w;
@@ -224,7 +238,9 @@ static void canopy_yield_to_fc(int layer) {
                     for (int qx = ax; qx < bx; qx++)
                         if ((px[(py - y) * w + (qx - x)] >> 24) >= 96) { hits++; break; }
             }
-        const bool yield = hits > 0;
+        const uint64_t now = airy_mono_ms();
+        if (hits) canopy_hit_at[side] = now;
+        const bool yield = canopy_hit_at[side] && now - canopy_hit_at[side] <= CANOPY_YIELD_HOLD_MS;
         if (yield != canopy_yielded[side]) {
             LOGI("AIRY Canopy %s wing %s", side ? "right" : "left",
                  yield ? "yields: FC OSD glyphs under it" : "back: FC OSD clear");
@@ -245,6 +261,9 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         last_refresh_ms = 0;
         return;
     }
+    /* Another source: what was hidden for HDZero is shown at once, not at the
+     * next refresh. */
+    if (g_source_info.source != SOURCE_HDZERO) osd_fc_set_mask(NULL, NULL);
     if (!airy_diag_due(true, lv_tick_get(), &last_refresh_ms) && !dirty)
         return;
     dirty = false;
@@ -283,34 +302,47 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         const uint64_t now = airy_mono_ms();
         uint32_t age = 0;
         uint64_t grid_at = fc_osd_grid_age(now, &age) && age <= now ? now - age : 0;
-        if (m.osd_at > grid_at) grid_at = m.osd_at;     /* DisplayPort packets still arriving */
+        /* Not m.osd_at: the VTX's own configuration packets count there, and
+         * keep coming without an FC. Rows are resent even when unchanged. */
         memcpy(grid, fc_osd, sizeof(grid));
         airy_fc_osd_parse(&grid[0][0], HD_VMAX, HD_HMAX, camera_video_is_reported() ? fc_variant : NULL,
                           grid_at, now, &fc);
         airy_canopy_panel_t l, r;
         airy_canopy_bind(&snap, &m, &fc, now, &l, &r);
-        const bool ratio43 = g_setting.osd.embedded_mode == EMBEDDED_4x3;
+        const bool ratio43 = airy_canopy_ratio43();
         const bool studio = airy_studio_canopy_active();
         const airy_canopy_layout_t *layout = airy_studio_canopy_layout(ratio43);
         /* Hybrid keeps Betaflight's own OSD for the aircraft: the left wing
          * (the aircraft's) stays off unless it is being edited. */
         const bool show_l = layout->panel[0].enabled && (studio || !g_setting.airy.canopy_hybrid);
         const bool show_r = layout->panel[1].enabled;
-        /* Phase 4: full Canopy is the only HUD. Betaflight's own OSD is drawn
-         * blank while the Canopy reads it (BTFL reported): its grid is still
-         * parsed, and its warnings move to the left wing's state slot. Any
-         * other FC (INAV, ArduPilot...) cannot be read, so its OSD stays.
-         * So do Betaflight's own full screens (stick menu, post-flight
-         * statistics, boot): the pilot must see them, the Canopy cannot. */
-        const bool hide_fc = !studio && !g_setting.airy.canopy_hybrid && show_l &&
-                             fc.status != AIRY_FC_UNSUPPORTED && camera_video_is_reported() && !fc.fc_screen;
-        osd_fc_set_hidden(hide_fc);
         airy_canopy_view_show(i, ratio43, &l, show_l, &r, show_r, 1.0f,
                               (uint8_t)layout->panel[0].opacity, (uint8_t)layout->panel[1].opacity);
-        /* A hidden grid covers nothing: the wings never yield to it. */
-        if(studio) airy_studio_update(&snap,i);
-        else if(!hide_fc) canopy_yield_to_fc(i);
-        else canopy_yielded[0] = canopy_yielded[1] = false;
+        /* Full Canopy: Betaflight's telemetry is blanked (airy_fc_mask.h: the
+         * telemetry only, every message stays) while all of this holds, and
+         * shown again as soon as one does not: HDZero is the source, the
+         * grid is Betaflight's and changing, it is not one of Betaflight's own
+         * screens (stick menu, statistics, boot), and the aircraft's wing is
+         * really on screen in its place. */
+        static uint8_t hide[HD_VMAX][HD_HMAX];
+        int wx, wy, ww, wh;
+        const uint32_t *wpx;
+        bool mask = !studio && !g_setting.airy.canopy_hybrid && snap.source == AIRY_SRC_HDZERO &&
+                    fc.status == 0 && !fc.still && !fc.fc_screen &&
+                    airy_canopy_view_wing(i, true, &wx, &wy, &ww, &wh, &wpx);
+        if (mask) airy_fc_mask_build(&grid[0][0], HD_VMAX, HD_HMAX, &hide[0][0]);
+        if (studio) airy_studio_update(&snap,i);
+        else {
+            canopy_yield_to_fc(i, mask ? &hide[0][0] : NULL, &grid[0][0]);
+            /* A message under the left wing hides the wing: the telemetry
+             * has to come back with it. */
+            if (mask && canopy_yielded[0]) {
+                mask = false;
+                canopy_yield_to_fc(i, NULL, NULL);
+            }
+        }
+        /* Published once, decided: thread_osd never sees a step in between. */
+        osd_fc_set_mask(mask ? &hide[0][0] : NULL, mask ? &grid[0][0] : NULL);
 #ifdef EMULATOR_BUILD
         clock_gettime(CLOCK_MONOTONIC, &pb);
         {
@@ -330,7 +362,7 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         return;
     }
     airy_canopy_view_hide();
-    osd_fc_set_hidden(false);
+    osd_fc_set_mask(NULL, NULL);
     if(g_setting.airy.diag_v3 || airy_studio_active()) {
         if(!lv_obj_has_flag(layer->label,LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(layer->label,LV_OBJ_FLAG_HIDDEN);
         airy_studio_update(&snap,is_fhd?1:0);

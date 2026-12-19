@@ -9,6 +9,7 @@
  *   warm    N repaints of both wings, nothing changed (from the caches)
  *   flight  N repaints of both wings, every figure changing
  *   parse   N reads of a full Betaflight screen
+ *   mask    N builds of the mask that blanks Betaflight's telemetry
  *   bind    N bindings (readings -> panels)
  *   frame   N whole Canopy refreshes in flight: parse + bind + both wings
  *   blend   N alpha blends of both wing buffers onto a 32-bit screen
@@ -17,6 +18,7 @@
  * At exit it prints the peak heap the Canopy code used. Not a unit test. */
 #include "core/airy_canopy_bind.h"
 #include "core/airy_canopy_hud.h"
+#include "core/airy_fc_mask.h"
 #include "core/airy_fc_osd.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -112,7 +114,10 @@ int main(int argc, char **argv) {
         if (!strcmp(mode, "warm")) { paint(0, &l); paint(1, &r); }
         else if (!strcmp(mode, "flight")) { refresh(i, now, &l, &r); paint(0, &l); paint(1, &r); }
         else if (!strcmp(mode, "parse")) { screen(i); airy_fc_osd_parse(&grid[0][0], ROWS, COLS, "BTFL", now, now, &fc); }
-        else if (!strcmp(mode, "bind")) airy_canopy_bind(&snap, &metrics, &fc, now + (uint64_t)i * 37, &l, &r);
+        else if (!strcmp(mode, "mask")) {
+            static uint8_t hide[ROWS * COLS];
+            screen(i); airy_fc_mask_build(&grid[0][0], ROWS, COLS, hide);
+        } else if (!strcmp(mode, "bind")) airy_canopy_bind(&snap, &metrics, &fc, now + (uint64_t)i * 37, &l, &r);
         else if (!strcmp(mode, "frame")) { refresh(i, now, &l, &r); paint(0, &l); paint(1, &r); }
         else if (!strcmp(mode, "blend")) {
             for (int side = 0; side < 2; side++) {

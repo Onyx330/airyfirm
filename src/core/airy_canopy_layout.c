@@ -14,6 +14,10 @@ void airy_canopy_layout_clamp(airy_widget_t *w) {
     w->y=clamp(w->y,8,512);
 }
 
+bool airy_canopy_layout_43(bool choice_43, bool picture_known, bool picture_43) {
+    return choice_43 || (picture_known && picture_43);
+}
+
 void airy_canopy_layout_default(airy_canopy_layout_t *l, bool ratio43) {
     if (!l) return;
     (void)ratio43;

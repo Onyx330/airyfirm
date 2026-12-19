@@ -36,6 +36,7 @@ enum {
     ROW_AIRY_CANOPY,
     ROW_AIRY_CANOPY_HUD,
     ROW_AIRY_CANOPY_MODE,
+    ROW_AIRY_CANOPY_RATIO,
     ROW_AIRY_CANOPY_LAYOUT,
     ROW_AIRY_CANOPY_BOOT,
     ROW_BACK,
@@ -58,6 +59,7 @@ static btn_group_t btn_group_airy_diag;
 static btn_group_t btn_group_airy_diag_detail;
 static btn_group_t btn_group_airy_diag_pos;
 static btn_group_t btn_group_airy_canopy_mode;
+static btn_group_t btn_group_airy_canopy_ratio;
 
 static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     char buf[640];
@@ -106,6 +108,7 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_label_item(cont,"AIRY CANOPY profile",1,ROW_AIRY_CANOPY,1);
     create_label_item(cont,"Canopy HUD toggle",1,ROW_AIRY_CANOPY_HUD,1);
     create_btn_group_item(&btn_group_airy_canopy_mode,cont,2,"Canopy Mode","Full","Hybrid","","",ROW_AIRY_CANOPY_MODE);
+    create_btn_group_item(&btn_group_airy_canopy_ratio,cont,2,"Canopy Ratio","4:3","16:9","","",ROW_AIRY_CANOPY_RATIO);
     create_label_item(cont,"Canopy widget editor",1,ROW_AIRY_CANOPY_LAYOUT,1);
     create_label_item(cont,"Canopy boot toggle",1,ROW_AIRY_CANOPY_BOOT,1);
     snprintf(buf, sizeof(buf), "< %s", _lang("Back"));
@@ -140,6 +143,7 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     btn_group_set_sel(&btn_group_airy_diag_detail, g_setting.airy.diag_level);
     btn_group_set_sel(&btn_group_airy_diag_pos, g_setting.airy.diag_pos);
     btn_group_set_sel(&btn_group_airy_canopy_mode, g_setting.airy.canopy_hybrid ? 1 : 0);
+    btn_group_set_sel(&btn_group_airy_canopy_ratio, g_setting.airy.canopy_43 ? 0 : 1);
 
     // Set OSD orbit
     lvgl_screen_orbit(g_setting.osd.orbit > 0);
@@ -200,6 +204,13 @@ static void on_click(uint8_t key, int sel) {
         btn_group_toggle_sel(&btn_group_airy_canopy_mode);
         if(ini_putl(AIRY_INI_SECTION,"canopy_hybrid",btn_group_get_sel(&btn_group_airy_canopy_mode),SETTING_INI)) {
             g_setting.airy.canopy_hybrid=btn_group_get_sel(&btn_group_airy_canopy_mode)==1;
+            airy_diag_overlay_invalidate();
+        }
+        break;
+    case ROW_AIRY_CANOPY_RATIO: /* the wings only: OSD Mode and the picture stay as they are */
+        btn_group_toggle_sel(&btn_group_airy_canopy_ratio);
+        if(ini_putl(AIRY_INI_SECTION,"canopy_43",btn_group_get_sel(&btn_group_airy_canopy_ratio)==0,SETTING_INI)) {
+            g_setting.airy.canopy_43=btn_group_get_sel(&btn_group_airy_canopy_ratio)==0;
             airy_diag_overlay_invalidate();
         }
         break;

@@ -54,6 +54,7 @@ typedef struct {
     airy_diag_pos_t diag_pos;
     bool canopy_hud;
     bool canopy_boot;
+    bool canopy_43;     /* wings on a centred 4:3 area (default) or on 16:9; the HUD only */
     bool canopy_hybrid; /* keep FC DisplayPort OSD, show only RF wing */
     bool diag_v3; /* opt-in: retain the legacy overlay until layout is saved */
 } airy_setting_t;

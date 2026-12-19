@@ -4,7 +4,6 @@
 #include <limits.h>
 #include <pthread.h>
 #include <semaphore.h>
-#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +19,8 @@
 #include <minIni.h>
 
 #include "core/airy_diag_overlay.h"
+#include "core/airy_fc_mask.h"
+#include "core/airy_metrics.h"
 #include "core/airy_profile.h"
 #include "core/app_state.h"
 #include "core/battery.h"
@@ -38,6 +39,7 @@
 #include "driver/nct75.h"
 #include "driver/rtc.h"
 #include "driver/rtc6715.h"
+#include "ui/airy_canopy_view.h"
 #include "ui/page_common.h"
 #include "ui/page_fans.h"
 #include "ui/page_scannow.h"
@@ -1528,11 +1530,77 @@ void osd_signal_update() {
  *                               silent (stale grid), INAV variant, garbage
  *                               cells, blank grid, warnings, video lost,
  *                               Betaflight's stick menu (CMS).
- *   AIRY_CANOPY_EMU_FC_MENU     Betaflight's stick menu stays open. */
+ *   AIRY_CANOPY_EMU_FC_MENU     Betaflight's stick menu stays open.
+ *   AIRY_CANOPY_EMU_FC_STATS    its post-flight statistics stay open.
+ *   AIRY_CANOPY_EMU_CONTROL     a file read on every injection, to change the
+ *                               scene of a running emulator: "warn=TEXT", "warnlow=TEXT",
+ *                               "top", "menu", "stats", "dead" (the VTX repeats the
+ *                               last rows), "silent", "unlocked",
+ *                               "source=N" (source_t), "profile=N",
+ *                               "hybrid=0|1", "ratio43=0|1", "cam43=0|1".
+ *                               What thread_osd has drawn and where the wings
+ *                               are is written to FILE.out. */
 static bool emu_mock_silent;
 static int emu_chaos_phase(void) {
     if (!getenv("AIRY_CANOPY_EMU_CHAOS")) return 0;
     return (int)((time(NULL) / 4) % 9);
+}
+
+static char emu_ctl[512];
+static bool emu_ctl_read(void) {
+    const char *path = getenv("AIRY_CANOPY_EMU_CONTROL");
+    if (!path) return false;
+    FILE *f = fopen(path, "r");
+    const size_t n = f ? fread(emu_ctl + 1, 1, sizeof(emu_ctl) - 2, f) : 0;
+    if (f) fclose(f);
+    emu_ctl[0] = '\n';
+    emu_ctl[n + 1] = 0;
+    return true;
+}
+/* The rest of the line that starts with key (NULL: no such line). */
+static const char *emu_ctl_get(const char *key) {
+    static char out[4][64];
+    static int slot;
+    char k[32];
+    snprintf(k, sizeof(k), "\n%s", key);
+    const char *p = strstr(emu_ctl, k);
+    if (!p) return NULL;
+    p += strlen(k);
+    char *o = out[slot++ & 3];
+    size_t i = 0;
+    while (p[i] && p[i] != '\n' && i < 63) { o[i] = p[i]; i++; }
+    o[i] = 0;
+    return o;
+}
+static void emu_ctl_apply(void) {
+    const char *v;
+    if ((v = emu_ctl_get("source="))) g_source_info.source = (source_t)atoi(v);
+    if ((v = emu_ctl_get("profile="))) g_setting.airy.profile = (airy_profile_t)atoi(v);
+    if ((v = emu_ctl_get("hybrid="))) g_setting.airy.canopy_hybrid = atoi(v) != 0;
+    if ((v = emu_ctl_get("ratio43="))) g_setting.airy.canopy_43 = atoi(v) != 0;
+    /* What is on screen: the cells thread_osd drew last, and the wings. */
+    char path[256], tmp[264];
+    snprintf(path, sizeof(path), "%s.out", getenv("AIRY_CANOPY_EMU_CONTROL"));
+    snprintf(tmp, sizeof(tmp), "%s.t", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "masked=%d source=%d osd_mode=%d\n", osd_fc_hidden(), g_source_info.source, g_setting.osd.embedded_mode);
+    for (int side = 0; side < 2; side++) {
+        int x = 0, y = 0, w = 0, h = 0;
+        const uint32_t *px;
+        const bool on = airy_canopy_view_wing(is_fhd, side == 0, &x, &y, &w, &h, &px);
+        fprintf(f, "wing%d=%d x=%d y=%d w=%d h=%d\n", side, on, x, y, w, h);
+    }
+    for (int i = 0; i < HD_VMAX; i++) {
+        fprintf(f, "%02d|", i);
+        for (int j = 0; j < HD_HMAX; j++) {
+            const uint16_t c = osd_buf_shadow[i][j];
+            fputc(c == 0x20 || c == 0 ? ' ' : c > 0x20 && c < 0x60 ? (int)c : '#', f);
+        }
+        fputs("|\n", f);
+    }
+    fclose(f);
+    rename(tmp, path);
 }
 
 void osd_inject_mock_fc(void) {
@@ -1544,17 +1612,25 @@ void osd_inject_mock_fc(void) {
     n++;
     const bool dynamic = getenv("AIRY_CANOPY_EMU_FC_DYNAMIC") || getenv("AIRY_CANOPY_EMU_CHAOS");
     const int phase = emu_chaos_phase();
-    emu_mock_silent = phase == 2;
+    const bool ctl = emu_ctl_read();
+    if (ctl) emu_ctl_apply();
+    emu_mock_silent = phase == 2 || (ctl && emu_ctl_get("silent"));
+    if (ctl) g_latency_locked = !emu_ctl_get("unlocked");
     if (phase == 7) {
         g_latency_locked = false;
         rx_status[0].rx_rssi[0] = rx_status[0].rx_rssi[1] = 0xF0;
         rx_status[1].rx_rssi[0] = rx_status[1].rx_rssi[1] = 0xE0;
     } else if (dynamic) {
-        g_latency_locked = true;
+        if (!ctl) g_latency_locked = true;
         for (int i = 0; i < 2; i++)
             for (int k = 0; k < 2; k++) rx_status[i].rx_rssi[k] = (uint8_t)(0x10 + (n * (7 + i + k)) % 0x90);
     }
     if (emu_mock_silent) return;   /* the FC goes quiet: the grid turns stale */
+    if (ctl && emu_ctl_get("dead")) {  /* the VTX repeats a dead FC's last rows */
+        fc_osd_touch();
+        osd_signal_update();
+        return;
+    }
     for (int i = 0; i < HD_VMAX; i++)
         for (int j = 0; j < HD_HMAX; j++)
             fc_osd[i][j] = phase == 4 ? (uint16_t)(rand() & 0x1FF) : 0x20;
@@ -1573,8 +1649,13 @@ void osd_inject_mock_fc(void) {
     const int lq = dynamic ? 60 + (int)(n % 40) : 99;
     const int dist = dynamic ? (int)((n * 11) % 2500) : 120;
     /* Betaflight's CMS (cms.c): the screen cleared, its pages text only. */
-    const bool menu = phase == 8 || getenv("AIRY_CANOPY_EMU_FC_MENU");
-    if (menu) {
+    const bool menu = phase == 8 || getenv("AIRY_CANOPY_EMU_FC_MENU") || (ctl && emu_ctl_get("menu"));
+    if (getenv("AIRY_CANOPY_EMU_FC_STATS") || (ctl && emu_ctl_get("stats"))) {
+        PUT(4, 18, "--- STATS ---");
+        PUT(6, 12, "MIN BATTERY       : 14.80" "\x06");
+        PUT(7, 12, "MAX SPEED         : 112");
+        PUT(8, 12, "USED MAH          : 1250" "\x07");
+    } else if (menu) {
         PUT(3, 20, "-- MAIN --");
         PUT(5, 19, ">PROFILE");
         PUT(6, 20, "FEATURES");
@@ -1597,7 +1678,7 @@ void osd_inject_mock_fc(void) {
         // ---- bottom: throttle / mode / capacity / gps / disarmed ----
         // AIRY_CANOPY_EMU_FC_TOP: a pilot who keeps the bottom corners free for
         // the Canopy wings (everything moved to the top rows).
-        const bool top = getenv("AIRY_CANOPY_EMU_FC_TOP") != NULL;
+        const bool top = getenv("AIRY_CANOPY_EMU_FC_TOP") || (ctl && emu_ctl_get("top"));
         PUT(top ? 2 : 16, top ? 44 : 1, "\x04" " 42");           // SYM_THR
         PUT(top ? 4 : 16, 23, dynamic && (n / 40) % 2 ? "ANGL" : "ACRO");
         PUT(top ? 3 : 16, top ? 44 : 42, "1250" "\x07");         // SYM_MAH
@@ -1607,8 +1688,9 @@ void osd_inject_mock_fc(void) {
         snprintf(b, sizeof(b), "\x11%d\x0c", dist); PUT(top ? 5 : 15, top ? 44 : 1, b);   // SYM_HOMEFLAG ... SYM_M
         // AIRY_CANOPY_EMU_FC_WARN: a Betaflight warning text where osd_warnings.c
         // draws it (e.g. "FAIL SAFE", "RSSI LOW").
-        const char *warn = getenv("AIRY_CANOPY_EMU_FC_WARN");
+        const char *warn = ctl ? emu_ctl_get("warn=") : getenv("AIRY_CANOPY_EMU_FC_WARN");
         if (warn && *warn) PUT(10, 20, warn);
+        if (ctl && emu_ctl_get("warnlow=")) PUT(14, 10, emu_ctl_get("warnlow="));   // under the left wing
         if (phase == 6) { PUT(10, 20, "FAIL SAFE"); PUT(11, 20, " LAND NOW"); }
     }
 #undef PUT
@@ -1617,6 +1699,10 @@ void osd_inject_mock_fc(void) {
      * parser_config layout; VTX temperature level 4. */
     uint8_t config[13] = {12, 0xEE, 'B', 'T', 'F', 'L', 0, 0x84, 0, 0, 0, 0, 0x55};
     if (phase == 3) memcpy(config + 2, "INAV", 4);
+    if (ctl) {
+        const char *v = emu_ctl_get("cam43=");
+        if (v && atoi(v)) config[12] = 0xAA;
+    }
     static uint8_t lq_counter;
     config[6] = lq_counter++;
     parser_config(config);
@@ -1631,19 +1717,54 @@ void osd_emu_mock_stream(void) {
 }
 #endif
 
-/* Written by the main loop, read by thread_osd: atomic (ThreadSanitizer,
- * stability round 2), not just volatile. */
-static atomic_bool fc_osd_hidden;
+/* Written by the main loop (which holds lvgl_mutex), read by thread_osd: its
+ * own lock, held only to copy, and never while taking lvgl_mutex. */
+static pthread_mutex_t fc_mask_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    bool on;
+    uint64_t at;
+    uint8_t hide[HD_VMAX][HD_HMAX];
+    uint16_t built_for[HD_VMAX][HD_HMAX];
+} fc_mask;
 
-bool osd_fc_hidden(void) { return fc_osd_hidden; }
+bool osd_fc_hidden(void) {
+    pthread_mutex_lock(&fc_mask_lock);
+    const bool on = fc_mask.on;
+    pthread_mutex_unlock(&fc_mask_lock);
+    return on;
+}
 
-bool osd_fc_set_hidden(bool hide) {
-    if (fc_osd_hidden == hide)
-        return false;
-    fc_osd_hidden = hide;
-    LOGI("AIRY Canopy: Betaflight OSD %s", hide ? "hidden (read by the Canopy)" : "shown");
-    osd_signal_update(); // redraw every cell through thread_osd
-    return true;
+bool osd_fc_set_mask(const uint8_t *hide, const uint16_t *built_for) {
+    const bool on = hide && built_for;
+    pthread_mutex_lock(&fc_mask_lock);
+    const bool flipped = fc_mask.on != on;
+    bool changed = flipped;
+    if (on) {
+        changed |= memcmp(fc_mask.hide, hide, sizeof(fc_mask.hide)) ||
+                   memcmp(fc_mask.built_for, built_for, sizeof(fc_mask.built_for));
+        memcpy(fc_mask.hide, hide, sizeof(fc_mask.hide));
+        memcpy(fc_mask.built_for, built_for, sizeof(fc_mask.built_for));
+        fc_mask.at = airy_mono_ms();
+    }
+    fc_mask.on = on;
+    pthread_mutex_unlock(&fc_mask_lock);
+    if (flipped)
+        LOGI("AIRY Canopy: Betaflight OSD %s", on ? "hidden (telemetry only, messages stay)" : "shown");
+    if (changed)
+        osd_signal_update(); // redraw through thread_osd
+    return flipped;
+}
+
+/* The grid as it is drawn: fc_osd less what the mask blanks. */
+static void fc_visible_cells(uint16_t out[HD_VMAX][HD_HMAX]) {
+    pthread_mutex_lock(&fc_mask_lock);
+    const bool on = fc_mask.on && airy_mono_ms() - fc_mask.at <= OSD_FC_MASK_TTL_MS;
+    for (int i = 0; i < HD_VMAX; i++)
+        for (int j = 0; j < HD_HMAX; j++) {
+            const uint16_t ch = fc_osd[i][j];
+            out[i][j] = on && airy_fc_cell_hidden(fc_mask.hide[i][j], fc_mask.built_for[i][j], ch) ? 0x20 : ch;
+        }
+    pthread_mutex_unlock(&fc_mask_lock);
 }
 
 void *thread_osd(void *ptr) {
@@ -1659,9 +1780,11 @@ void *thread_osd(void *ptr) {
         }
 
         // display osd
+        static uint16_t visible[HD_VMAX][HD_HMAX];
+        fc_visible_cells(visible);
         for (int i = 0; i < HD_VMAX; i++) {
             for (int j = 0; j < HD_HMAX; j++) {
-                uint16_t ch = fc_osd_hidden ? 0x20 : fc_osd[i][j];
+                uint16_t ch = visible[i][j];
                 if (ch == 0x20)
                     ch = elrs_osd[i][j];
                 if (ch != osd_buf_shadow[i][j]) {

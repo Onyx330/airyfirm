@@ -10,6 +10,7 @@ const airy_setting_t g_airy_setting_defaults = {
     .profile = AIRY_PROFILE_CUSTOM,
     .canopy_hud = true,
     .canopy_boot = true,
+    .canopy_43 = true,
     .canopy_hybrid = true,
     .theme = AIRY_DEFAULT_THEME,
     .diag_enabled = false,
@@ -79,6 +80,7 @@ void airy_settings_load(airy_setting_t *s, const char *ini_file) {
     s->diag_pos = airy_diag_pos_from_long(get_strict("diag_pos", g_airy_setting_defaults.diag_pos, ini_file));
     s->canopy_hud = get_strict("canopy_hud", 1, ini_file) == 1;
     s->canopy_boot = get_strict("canopy_boot", 1, ini_file) == 1;
+    s->canopy_43 = get_strict("canopy_43", 1, ini_file) != 0;
     s->canopy_hybrid = get_strict("canopy_hybrid", 1, ini_file) != 0;
     s->diag_v3 = get_strict("diag_v3", 0, ini_file) == 1;
 }

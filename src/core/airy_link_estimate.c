@@ -20,10 +20,6 @@ int airy_est_latency_ms(int fps) {
     return (2000 / fps + 6 + 1) / 2;
 }
 
-int airy_est_mbps10(bool narrow) {
-    return narrow ? 250 * 17 / 27 : 250;
-}
-
 int airy_est_margin_db(uint8_t raw) {
     /* 1-bar threshold 0x90 is 0 dB; every 0x20 codes stronger is 6 dB. */
     int db = ((0x90 - (int)raw) * 6) / 0x20;

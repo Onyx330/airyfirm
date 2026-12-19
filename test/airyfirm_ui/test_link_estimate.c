@@ -11,7 +11,6 @@ int main(void) {
     /* HDZero's published 14.1 ms at 90 fps; the same model at 60 and 30 fps. */
     assert(airy_est_latency_ms(90) == 14 && airy_est_latency_ms(60) == 20 && airy_est_latency_ms(30) == 36);
     assert(airy_est_latency_ms(0) == -1);
-    assert(airy_est_mbps10(false) == 250 && airy_est_mbps10(true) == 157);
     /* Margin: 0 dB at the 1-bar threshold, 6 dB a bar, capped. */
     assert(airy_est_margin_db(0x90) == 0 && airy_est_margin_db(0x70) == 6 && airy_est_margin_db(0x10) == 24);
     assert(airy_est_margin_db(0xFF) == 0 && airy_est_margin_db(0x00) == 27);

@@ -52,10 +52,9 @@ static bool number_back(const uint16_t *row, int cols, int end, float *v, int *d
     return true;
 }
 
+static bool word_char(uint16_t c) { return (c >= 'A' && c <= 'Z') || is_digit(c) || c == '_'; }  /* "NOT_DISARMED" */
 static bool bounded(const uint16_t *row, int cols, int p, int len) {
-    const bool lb = p == 0 || !((row[p - 1] >= 'A' && row[p - 1] <= 'Z') || is_digit(row[p - 1]));
-    const bool rb = p + len >= cols || !((row[p + len] >= 'A' && row[p + len] <= 'Z') || is_digit(row[p + len]));
-    return lb && rb;
+    return (p == 0 || !word_char(row[p - 1])) && (p + len >= cols || !word_char(row[p + len]));
 }
 
 static bool word_at(const uint16_t *row, int cols, int p, const char *w) {
@@ -95,7 +94,27 @@ static const struct { const char *bf, *word; int level; } kWarnings[] = {
     {"RSSI DBM", "RSSI LOW", 1},        {"RSNR LOW", "RSNR LOW", 1},
     {"LINK QUALITY", "RC LINK LOW", 1}, {"CPU OVERLOAD", "CPU OVERLOAD", 1},
     {"BATT < FULL", "BATT NOT FULL", 1}, {"OVER CAP", "OVER CAP", 1},
+    {"RESCUE N/A", "RESCUE N/A", 1},    {"RESCUE OFF", "RESCUE OFF", 1},
+    {"HEADFREE", "HEADFREE", 1},        {"RCSMOOTHING", "RC SMOOTHING", 1},
 };
+
+/* "ESC 1R 2T" (DShot) or "ESC1T34" (ESC sensor): a motor flagged for RPM,
+ * temperature or current. */
+static bool esc_warning(const uint16_t *row, int cols, int p) {
+    if (!word_at(row, cols, p, "ESC") || (p > 0 && word_char(row[p - 1]))) return false;
+    bool flag = false;
+    int q = p + 3;
+    for (; q < cols && q < p + 3 + 24; q++) {
+        if (row[q] == 'R' || row[q] == 'T' || row[q] == 'C') flag = true;
+        else if (!is_digit(row[q]) && row[q] != ' ') break;
+    }
+    return flag && (q >= cols || !word_char(row[q]));
+}
+
+/* A title line of Betaflight's own screens: "-- MAIN --", "--- STATS ---". */
+static bool screen_title(const uint16_t *row, int cols, int p) {
+    return word_at(row, cols, p, "-- ") && p + 3 < cols && row[p + 3] >= 'A' && row[p + 3] <= 'Z';
+}
 
 /* osdElementVtxChannel: "%c:%s:%s" band letter, channel name, power label,
  * optionally ":P" (pit) or ":D"; "-:-:-:L" when locked. Returns the label
@@ -129,19 +148,26 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
     }
     t->fresh = cells && rows > 0 && cols > 0 && grid_at && now >= grid_at && now - grid_at <= AIRY_FC_FRESH_MS;
     t->status = t->fresh ? 0 : AIRY_FC_NO_GRID;
+    if (t->fresh) {
+        uint32_t h = 2166136261u;
+        for (size_t i = 0; i < (size_t)rows * cols; i++) h = (h ^ cells[i]) * 16777619u;
+        if (h != t->grid_hash || !t->changed_at || now < t->changed_at) { t->grid_hash = h; t->changed_at = now; }
+    } else t->changed_at = 0;
+    t->still = t->fresh && now - t->changed_at >= AIRY_FC_STILL_MS;
 
     hits_t volt = {0}, amps = {0}, mah = {0}, rssi = {0}, lq = {0}, alt = {0}, spd = {0}, sats = {0}, fly = {0}, dist = {0};
     char pwr[8] = ""; int pwr_hits = 0; bool pwr_amb = false, pit = false;
     int warn_level = 0; const char *warn = NULL;
     int mode_hits = 0; const char *mode = NULL; bool mode_amb = false;
     bool disarmed = false; int alert = 0;
-    int text_cells = 0;
+    int text_cells = 0; bool title = false;
     if (t->fresh) {
         for (int r = 0; r < rows; r++) {
             const uint16_t *row = cells + (size_t)r * cols;
             for (int p = 0; p < cols; p++) {
                 const uint16_t c = row[p];
                 if ((c >= 'A' && c <= 'Z') || is_digit(c)) text_cells++;
+                if (c == '-' && screen_title(row, cols, p)) title = true;
                 float v; int d, q;
                 if (c >= BF_SYM_BATT_FULL && c <= BF_SYM_MAIN_BATT) {
                     q = number_fwd(row, cols, p + 1, &v, &d);
@@ -204,6 +230,9 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
                             warn = kWarnings[k].word;
                         }
                     }
+                    if (warn_level < 1 && c == 'E' && esc_warning(row, cols, p)) { warn_level = 1; warn = "ESC WARN"; }
+                    if (warn_level < 1 && word_at(row, cols, p, "CORE ") && bounded(row, cols, p, 4) &&
+                        p + 5 < cols && row[p + 5] == BF_SYM_TEMPERATURE) { warn_level = 1; warn = "CORE HOT"; }
                     char label[8]; bool is_pit = false;
                     if (c != '!' && vtx_element(row, cols, p, label, sizeof(label), &is_pit)) {
                         if (pwr_hits && strcmp(pwr, label)) pwr_amb = true;
@@ -223,6 +252,16 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
             }
         }
     }
+
+    /* Betaflight's own screen: a title line, or a fresh grid with text and no
+     * live element. Words do not count as live - a menu page can hold "AIR"
+     * or "HEAD" - nor does mAh, which can end a statistics line. Nothing on
+     * such a screen is a flight mode or a VTX element. */
+    const int live = volt.n + amps.n + rssi.n + lq.n + alt.n + spd.n + sats.n + fly.n + dist.n;
+    if (t->fresh && (title || (live == 0 && text_cells >= AIRY_FC_SCREEN_TEXT))) {
+        t->fc_screen = true; t->fc_screen_at = now;
+        if (title) { mode = NULL; pwr_hits = 0; }
+    } else if (t->fc_screen && now - t->fc_screen_at > AIRY_FC_HOLD_MS) t->fc_screen = false;
 
     /* Voltage: Betaflight's main battery element and average cell element
      * both read battery-symbol, number, VOLT. The cell has two decimals and a
@@ -301,11 +340,6 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
     } else if (t->warn_level && now - t->warn_at > AIRY_FC_HOLD_MS) {
         t->warn_level = 0; t->warn[0] = 0;
     }
-    /* A fresh grid with text and none of the live elements (a stats line
-     * can end in the mAh symbol, so mAh does not count as live). */
-    const int live = volt.n + amps.n + rssi.n + lq.n + alt.n + spd.n + sats.n + fly.n + dist.n + mode_hits + pwr_hits;
-    if (t->fresh && live == 0 && text_cells >= AIRY_FC_SCREEN_TEXT) { t->fc_screen = true; t->fc_screen_at = now; }
-    else if (t->fc_screen && now - t->fc_screen_at > AIRY_FC_HOLD_MS) t->fc_screen = false;
     if (disarmed) { t->disarmed = true; t->disarmed_at = now; }
     else if (t->disarmed && now - t->disarmed_at > AIRY_FC_HOLD_MS) t->disarmed = false;
     if (alert) { t->batt_alert = alert; t->alert_at = now; }

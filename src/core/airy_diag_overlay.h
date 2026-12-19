@@ -24,6 +24,8 @@ void airy_diag_overlay_hide(void);
 
 /* Settings changed: re-place and refresh on the next update. */
 void airy_diag_overlay_invalidate(void);
+/* Whether the Canopy is on the centred 4:3 area now (its own setting). */
+bool airy_canopy_ratio43(void);
 
 /* Placement of the panel relative to the flight-controller OSD. */
 typedef enum {

@@ -92,7 +92,7 @@ void airy_studio_open(void) {
     airy_diag_overlay_invalidate();
 }
 void airy_studio_open_canopy(void) {
-    ratio=g_setting.osd.embedded_mode==EMBEDDED_4x3;
+    ratio=airy_canopy_ratio43();
     canopy_draft=canopy_saved[ratio];
     canopy_mode=true; active=true; editing=true; adjusting=false;
     field=selected=0; step=4; message="";

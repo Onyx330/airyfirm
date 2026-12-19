@@ -4,7 +4,7 @@ INCLUDES := -I../../src -I../../lib/minIni/src
 
 .PHONY: all run clean
 
-all: test_profiles test_themes test_diag test_v3 test_canopy_projection test_canopy_bind test_fc_osd test_link_estimate
+all: test_profiles test_themes test_diag test_v3 test_canopy_projection test_canopy_bind test_fc_osd test_fc_mask test_link_estimate
 
 test_profiles: test_profiles.c ../../src/core/airy_profile.c ../../src/core/airy_settings.c ../../lib/minIni/src/minIni.c
 	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -o $@
@@ -29,6 +29,9 @@ test_canopy_bind: test_canopy_bind.c ../../src/core/airy_canopy_bind.c ../../src
 
 test_fc_osd: test_fc_osd.c ../../src/core/airy_fc_osd.c
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -lm -o $@
+
+test_fc_mask: test_fc_mask.c ../../src/core/airy_fc_mask.c ../../src/core/airy_fc_osd.c ../../src/core/airy_canopy_layout.c ../../lib/minIni/src/minIni.c
+	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -lm -o $@
 
 test_link_estimate: test_link_estimate.c ../../src/core/airy_link_estimate.c
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@
@@ -55,8 +58,9 @@ run: all
 	./test_canopy_projection
 	./test_canopy_bind
 	./test_fc_osd
+	./test_fc_mask
 	./test_link_estimate
 	python3 test_menu_structure.py
 
 clean:
-	rm -f test_profiles test_themes test_diag test_v3 test_canopy_projection test_canopy_bind test_fc_osd test_link_estimate fuzz_canopy fuzz_stateful bench_canopy canopy_render
+	rm -f test_profiles test_themes test_diag test_v3 test_canopy_projection test_canopy_bind test_fc_osd test_fc_mask test_link_estimate fuzz_canopy fuzz_stateful bench_canopy canopy_render

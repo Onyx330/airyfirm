@@ -105,19 +105,13 @@ extern uint8_t channel_osd_preview_band;
 int osd_init(void);
 int osd_clear(void);
 
-/* AIRYFIRM V0.6.1: the flight-controller OSD as it is drawn on layer fhd,
- * for overlap avoidance. Copies the composed character map (FC DisplayPort
- * text, ELRS text where the FC cell is blank) into cells, which must hold
- * rows * cols entries (HD_VMAX x HD_HMAX), and returns the glyph cell size
- * and the layer position of cell (0, 0). Read-only; never blocks. */
-void osd_fc_grid_snapshot(uint8_t fhd, uint16_t *cells, int *rows, int *cols,
-                          int *cell_w, int *cell_h, int *off_x, int *off_y);
-void osd_fhd(uint8_t);
-void osd_signal_update();
-// AIRYFIRM V4 phase 4: Canopy full mode draws the FC's OSD grid blank (its
-// cells stay in fc_osd for the Canopy to read). Reversible; ELRS goggle
-// messages are still drawn. Returns true when the state changed.
-bool osd_fc_set_hidden(bool hide);
+// AIRYFIRM V4: the full Canopy blanks the Betaflight telemetry it shows itself
+// (airy_fc_mask.h), cell by cell and in the drawing only: fc_osd keeps what the
+// FC sent. hide/built_for are HD_VMAX x HD_HMAX; NULL shows everything. A mask
+// that is not renewed within OSD_FC_MASK_TTL_MS stops applying. Returns true
+// when Betaflight's OSD goes from shown to masked or back.
+#define OSD_FC_MASK_TTL_MS 2000
+bool osd_fc_set_mask(const uint8_t *hide, const uint16_t *built_for);
 bool osd_fc_hidden(void);
 #ifdef EMULATOR_BUILD
 void osd_inject_mock_fc(void); // emulator: mock a Betaflight OSD for the FPV view
