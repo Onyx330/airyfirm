@@ -11,6 +11,7 @@
 #include "core/settings.h"
 #include "driver/dm5680.h"
 #include "platform/paths.h"
+#include "ui/page_common.h"
 
 static lv_obj_t *veil,*title,*loader,*bar;
 static uint32_t *title_pixels;
@@ -19,6 +20,9 @@ static uint32_t shown_at;
 static unsigned choice;
 
 static bool video_ready(void) {
+    /* rx_valid is the HDZero receiver's flag: it never comes on analog, AV or
+     * HDMI, where the veil would stay over a live picture. */
+    if(g_source_info.source!=SOURCE_HDZERO) return true;
 #ifdef EMULATOR_BUILD
     if(getenv("AIRY_CANOPY_TEST_NO_SIGNAL")) return false;
 #endif
