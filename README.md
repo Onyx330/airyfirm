@@ -1,171 +1,150 @@
-# ripples' Custom HDZero Goggles Firmware
+# AIRYFIRM
 
-To install this firmware, head on over to the [releases](https://github.com/LVTY-AI/hdzero-goggle/releases) page and download the latest version for your goggles! I also have backups on [Google Drive](https://drive.google.com/drive/folders/1L3Wu2_ggWYJpjnqjVrTsP1es7GogYQT6?usp=share_link), as well as the recovery firmware files and VTX firmwares on there.
+Experimental custom firmware and HUD for the **HDZero BoxPro** FPV goggle, built on top of
+[ripples' custom HDZero goggle firmware](https://github.com/LVTY-AI/hdzero-goggle) 1.2.2, which is
+itself based on the official [HDZero Goggle firmware](https://github.com/hd-zero/hdzero-goggle).
 
-## A couple of quick FAQ's I get very often:
+> [!WARNING]
+> **Not flight-ready. Not validated on hardware.**
+> Everything here has been tested only by host unit tests, a desktop emulator, and an ARM
+> cross-build. It has never been verified on a physical BoxPro or in flight. A successful build or
+> emulator run is not evidence that it is safe to flash or fly. No firmware binaries are published here.
 
-**1. Does this have all of the latest changes from the official HDZero Github and do you have the fixes for DVR, Scroll Wheel, and Ghosting?**
+![Canopy HUD on the 4:3 picture area](docs/images/canopy-4x3.png)
 
-Yes. In fact, I also have a bunch of other features pulled in from other forks and custom repos out there. My firmware has significant changes and fixes over the official HDZero Github. This means I have the DVR fix for the G2 and the ghosting fix for the BoxPros. The scroll wheel fixes are included, but this is mostly a hardware issue. I suggest you reach out to HDZero support to get your scroll wheel replaced if my firmware doesn't solve your issues.
+*Desktop emulator with synthetic flight-controller data. Not a recording from a goggle.*
 
+## Features
 
-**2. Is this firmware safe and will it brick my goggles or void the warranty?**
+### Canopy HUD (V4)
 
-Yes, it's safe. Loads of people use it, myself included. No, it won't brick your goggles or void the warranty. This firmware is less likely to brick your goggles than the official firmware and actually has critical fixes that will extend your goggles' lifespan and prevent them from having issues and dying randomly. I test this firmware on my own goggles before it ever gets released.
+A perspective HUD with two "wings" in the lower corners, ported from the Canopy of
+[fpvOS / kestrel-gnd](https://github.com/gehee/kestrel-gnd) and drawn in software.
 
+- **Aircraft wing:** cell or pack voltage, current, cell and sag bars, flight mode, flight timer,
+  goggle temperature and input voltage, recording state, warnings.
+- **Link wing:** GPS speed, home distance, RC link quality, VLQ bar, VTX channel frequency, VTX power
+  and temperature level, video mode.
+- **Flight data without an extra link:** values are read from the Betaflight OSD glyphs the goggle
+  already receives (formats of Betaflight 4.5.3). Ambiguous readings are rejected, not guessed.
+- **Full mode** blanks the Betaflight telemetry the HUD replaces. Text messages (warnings, arming
+  disabled reasons, unknown words) stay visible in Betaflight's own glyphs, as do the stick menu and
+  post-flight statistics.
+- **Hybrid mode** (default) keeps the whole Betaflight OSD and adds only the link wing, which hides
+  itself wherever it would cover the OSD.
+- **4:3 layout by default**, with 16:9 as an option. This moves the HUD only; it does not change the
+  picture or the OSD mode.
 
-**3. What is different about your firmware over the official HDZero firmware?**
+Values marked `~` (latency, dB margin, VTX temperature) are **model estimates, not measurements**.
 
-My firmware has many new features, critical fixes, and general bug fixes that you won't find on the official firmware. The basic list is Auto HDZ/Analog, Analog and Auto Scan modes, separate image settings for analog and HDZero, RTC sync over backpack, Gradual low voltage alarm, Audio settings, Auto Bandwidth, fixed Headtracker and ELRS backpack. For a full list of features, check out the compact change log or the full release notes, both of which can be found [here](https://github.com/LVTY-AI/hdzero-goggle/releases).
+### Diagnostics (V3)
 
+An opt-in overlay with a widget editor and seven tabs: Overview, RF, Video, Link, System, DVR, Debug.
 
-**4. Which goggles are supported on your firmware?**
+- VLQ, and DLQ for each of the two receivers
+- Raw RSSI codes for all four antennas (R0 and R1, two each); these are not dBm
+- Latency lock, OSD packet rate, goggle temperature, CPU load and available RAM
+- Values that are missing or stale are shown as `N/A` or `STALE`
 
-I currently support all of the HDZero branded goggles. This includes the G1, G2, BoxPro, and BoxPro+. Divimath products are NOT supported and using my firmware for those goggles will brick them. As a side note, the G2 is the only goggle I don't personally own, and while it is fully supported right now, it relies on a small group of testers to prove some features work and work out the bugs. Due to this, some features may arrive slower on the G2's, there may be a few more bugs, and for some future planned features, there will be no G2 support unless I acquire a set myself. Divimath goggles cannot be supported unless I get my hands on a set myself.
+### Interface
 
+- OSD profiles: Freestyle, Race, Clean, Custom
+- Six menu themes: Purple, Blue, Black, White, Red, Gray
+- Several memory-safety and layout fixes to the base firmware, with regression tests
 
-**5. How can I support you and this project?**
+## Screenshots
 
-If you'd like to support the work I'm doing here (and help me get a G2 for testing), you can send a donation here: [Paypal](https://www.paypal.com/paypalme/ripleyjb)
+All images are from the emulator, with synthetic data.
 
-I also appreciate people who want to test for me with their G2's. Send me a message on Discord if you'd like to test for me. Additionally, I appreciate anyone who either wants to contribute to the project here on Github, has suggestions for the project, or simply reports bugs that you find. Spreading the word about this firmware is greatly appreciated as well, as many pilots simply don't know it's out there. Maybe you guys can convince HDZero to send me some goggles for testing and adopt this as the offical firmware!
+| Canopy, 16:9 | ESC warning: Betaflight's text stays | Betaflight stick menu stays |
+|---|---|---|
+| ![16:9](docs/images/canopy-16x9.png) | ![ESC warning](docs/images/esc-warning.png) | ![Menu](docs/images/betaflight-menu.png) |
 
-As a perk for donating, your feature requests will get top priority and I'll give you early access to upcoming firmwares (there's some really cool stuff to come). I'll also have a special firmware version with some extra goodies as a thank you to those who donated $25 or more. Be sure to drop your Discord username/Github username in the donation description so I know who you are if you'd like access to priority feature requests, early access firmwares or the extra goodies firmware. It is not a requirement to donate. Firmware releases will continue to be free. Donations for this project help cover costs related to this project and will contribute to better support for all goggles users!
+## Hardware support
 
+| Hardware | Status |
+|---|---|
+| HDZero BoxPro | Development target. Builds; **untested on the device** |
+| HDZero Goggle, Goggle 2 | Code inherited from upstream. AIRYFIRM changes are not built or tested for them |
+| Other goggles | Not supported |
 
-If you'd like to request a feature you'd like me to add, send me a message in Discord, leave it in the #feature-suggestions channel on the [HDZero Discord](https://discord.gg/kGsnEDMb2V), or open an issue on here, and I'll get to it when I can. This is a project I'm working on in my free time, so please set timeline expectations accordingly. For any other questions you may have, feel free to send me a message on Discord!
+Canopy flight data needs Betaflight. With other flight controllers (for example INAV) their own OSD is
+left untouched.
 
-I hope you enjoy my custom firmware!
+## Versions
 
--ripples
+AIRYFIRM versions are development milestones, not releases.
 
+| Milestone | Content |
+|---|---|
+| V0.2 – V0.4 | Recording-mode groundwork (disabled), documentation, CI preparation |
+| V0.5 | First complete BoxPro cross-build |
+| V0.6, V0.6.1 | OSD profiles, themes, Live Diagnostics; bounds and undefined-behaviour fixes |
+| V3 | Tabbed diagnostics and widget editor |
+| V4 (current) | Canopy HUD, Betaflight OSD reader, stability and performance work, 4:3 default |
 
+The base version in [`VERSION`](VERSION) is upstream's `1.2.2-ripples`.
+See the [changelog](docs/AIRYFIRM_CHANGELOG.md) (covers the versions up to V0.6) and `docs/` for
+engineering notes, most of which are in Turkish.
 
-## Environment Setup
+## Building
 
-The firmware can either be built in a [devcontainer](https://containers.dev/) or natively on a linux machine.
+Verified on Ubuntu 22.04 for the BoxPro target. Building on Windows is not supported.
 
-Note: decompressing the repository in Windows system may damage some files and prevent correct builds.
-
-### Devcontainer Setup
-
-This repository supports the [vscode devcontainer](https://code.visualstudio.com/docs/devcontainers/containers) integration.
-To get started, install docker, vscode and the devcontainer extension.
-A [prompt](https://code.visualstudio.com/docs/devcontainers/create-dev-container#_add-configuration-files-to-a-repository) to reopen this repository in a container should appear.
-
-### Native Setup
-
-CMake is required for generating the build files.
-A bash script is supplied to take care of the bootstrap process:
-
-```
-~/hdzero-goggle$ ./setup.sh
-```
-
-## Building Firmware
-
-In either of the above scenarios the firmware can be built via make.
-An appropiate vscode build task ships with this repository as well.
-
-Compiling HDZero Goggles:
-```
-~/hdzero-goggle$ cd build_goggle
-~/hdzero-goggle/build_goggle$ make clean all -j $(nproc)
-```
-
-The firmware is generated as hdzero-goggle/build_goggle/out/HDZERO_GOGGLE-77-206-1.1.2-ripples-<commit>.bin
-Tagged releases omit the commit suffix.
-
-Compiling HDZero BoxPro:
-```
-~/hdzero-goggle$ cd build_boxpro
-~/hdzero-goggle/build_boxpro$ make clean all -j $(nproc)
-```
-
-The firmware is generated as hdzero-goggle/build_boxpro/out/HDZERO_BOXPRO-77-211-1.1.2-ripples-<commit>.bin
-Tagged releases omit the commit suffix.
-
-### Building the firmware using nix
-
-The nix build system can be used to build the firmware on any linux system.  
-Make sure that nix [is installed](https://nixos.org/download/), and the [flakes feature](https://wiki.nixos.org/wiki/Flakes) is enabled.  
-No bootstrapping or installation of any tools is required.
-
-Use this command to build the firmware
-
-```shellSession
-nix build .#goggle-app
-```
-
-After this succeeds, the firmware can be found under `./result` in the current directory.
-
-
-## Loading the Firmware
-
-Firmware can be either flashed via goggle menu or alternatively be executed via the SD Card with a custom development script.  An example of this development script is provided below.  The goggles automatically checks to see if the develop.sh script exists in the root of the SD Card and if found develop.sh is then executed.
-
-The following files must be placed in the root of SD Card in this example. This script will then check to see if HDZGOGGLE binary has been found during bootup and if found then executed.
-
-Otherwise, if the HDZGOOGLE binary is not detected, the goggles will continue to load the built-in executable which was previously flashed.
-
-SD Card File Hierarchy:
-
-```
-/develop.sh
-/HDZGOGGLE
+```bash
+sudo apt install build-essential cmake python3 wget bzip2
+git clone https://github.com/Onyx330/airyfirm.git
+cd airyfirm
+./setup.sh                 # downloads the Bootlin ARM toolchain; recreates build_* directories
+cd build_boxpro
+make -j"$(nproc)"          # output in build_boxpro/out/
 ```
 
-Development script (develop.sh):
+### Host tests
 
-```
-#!/bin/sh
-
-# Load via SD Card if found
-if [ -e /mnt/extsd/HDZGOGGLE ]; then
-	/mnt/extsd/HDZGOGGLE &
-else
-	/mnt/app/app/HDZGOGGLE &
-fi
+```bash
+cd test/airyfirm_ui
+make run
 ```
 
-## Building the Emulator
+### Emulator
 
-Goggle source code can be built natively on the host machine and used for debugging.
+The interface can be run on a desktop with SDL2. See [docs/emulator.md](docs/emulator.md).
 
-### Library required
+### Installation
 
-Requires build-essential tools and SDL2 development libraries (libsdl2-dev for debian) to be already installed.
+There is no tested release, so no flashing procedure is recommended. If you choose to experiment, you do
+so at your own risk; have the official firmware and a recovery method ready first.
 
-```
-sudo apt-get install build-essential libsdl2-dev
-```
+## Known limitations
 
-### Build and Run
+- **No physical BoxPro or flight test** of any AIRYFIRM version. Performance on the device is unmeasured.
+- **No live received bitrate.** No accessible counter was found, so the HUD shows `Mbps N/A`
+  ([research notes](docs/AIRYFIRM_V4_PHASE5_RX_MBPS_TR.md)).
+- **`No OSD` and `Dual DVR` recording are not available.** They appear in the menu but cannot start.
+- The VTX repeats the last OSD after a flight controller goes silent. The HUD treats a screen unchanged
+  for 5 seconds as possibly dead and brings the Betaflight OSD back, which can also happen on the bench.
+- The effect of the Canopy on DVR recordings has only been reviewed in code.
+- Only Betaflight 4.5.3 OSD formats were used as the reference.
 
-Emulator support for both Goggle and BoxPro is supported by setting the appropriate compilation switches.
+## Status
 
-```
-~/hdzero-goggle$ mkdir build_emu
-~/hdzero-goggle$ cd build_emu
-~/hdzero-goggle/build_emu$ cmake .. -DEMULATOR_BUILD=ON -DCMAKE_BUILD_TYPE=Debug -DHDZ_GOGGLE=ON -DHDZ_BOXPRO=OFF -DHDZ_GOGGLE2=OFF
-~/hdzero-goggle/build_emu$ make -j $(nproc)
-~/hdzero-goggle/build_emu$ ./HDZGOGGLE
-```
+Active, experimental, single-developer project. The next step is supervised bench validation on a real
+BoxPro. Much of the code was written with AI coding assistants; the commit history records this.
 
-### Emulator Keys
+## Credits and licensing
 
-`a` = right button press
-`w` = wheel up
-`s` = wheel down
-`d` = wheel center press
-Use `F11` to toggle full screen where applicable.
+- [HDZero Goggle firmware](https://github.com/hd-zero/hdzero-goggle) and
+  [ripples' fork](https://github.com/LVTY-AI/hdzero-goggle): the base of this project. The upstream
+  MIT notice is in [`LICENSE`](LICENSE), and the original README is kept as
+  [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md).
+- [kestrel-gnd / fpvOS](https://github.com/gehee/kestrel-gnd): the Canopy HUD. The ported files are
+  **GPL-3.0-only**.
+- [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch): HUD font, SIL OFL 1.1.
 
-## Support and Developer Channels
+A firmware image that contains the Canopy is a combined work and may only be distributed under GPL-3.0
+terms, with its source. File-level details are in
+[docs/licenses/CANOPY_THIRD_PARTY.md](docs/licenses/CANOPY_THIRD_PARTY.md). Bundled vendor SDK files,
+firmware blobs and fonts remain under their owners' terms.
 
-Join the official Discord server here:
-
-https://discord.gg/kGsnEDMb2V
-
-Or the official Facebook group:
-
-https://www.facebook.com/groups/hdzero
+AIRYFIRM is not affiliated with or endorsed by HDZero, Divimath, Betaflight or fpvOS.

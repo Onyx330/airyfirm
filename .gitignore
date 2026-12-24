@@ -29,3 +29,37 @@ emu-out/
 
 # runtime-written config (the app creates this in its working dir)
 /setting.ini
+
+# AIRYFIRM: secrets and personal files
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+.claude/
+
+# AIRYFIRM: local firmware images, VM disks, archives and media
+/output/
+/tooling/
+/firmware/
+/HDZERO_*.bin
+*.qcow2
+*.iso
+*.bundle
+*.mp4
+*.in~
+Thumbs.db
+__pycache__/
+
+# AIRYFIRM: host test binaries
+/test/airyfirm_ui/test_*
+!/test/airyfirm_ui/test_*.c
+!/test/airyfirm_ui/test_*.py
+/test/airyfirm_ui/fuzz_canopy
+/test/airyfirm_ui/fuzz_stateful
+/test/airyfirm_ui/bench_canopy
+/test/airyfirm_ui/canopy_render
