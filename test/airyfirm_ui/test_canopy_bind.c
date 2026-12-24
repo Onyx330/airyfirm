@@ -41,7 +41,7 @@ static void test_nothing_known(void) {
     assert(!r.figures[0].known && !strcmp(r.figures[0].value, "--"));
     assert(!r.figures[1].known);
     assert(r.tracks[0].level == 0 && r.tracks[1].level == 0);
-    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 -- \xe2\x80\xa2 --"));   /* rate, latency, mode */
+    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 ms N/A \xe2\x80\xa2 --"));   /* rate, latency, mode */
     assert(!strcmp(r.state, "IDLE"));        /* not locked */
 }
 
@@ -71,22 +71,21 @@ static void test_known(void) {
     assert(!strcmp(r.tracks[1].label, "VIDEO") && r.tracks[1].level == 0.75f &&
            r.tracks[1].segments == AIRY_CANOPY_SEGS_THIN && r.tracks[1].link_alert == 0);
     assert(row_has(&r.rows[0], "VTX 5658MHz") && r.rows[0].nparts == 1);    /* no power, no temp reported */
-    /* Estimates carry "~": 540p90 is 1000/90 + 3 = 14 ms; the received
-     * rate has no counter: N/A, never a number. */
-    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 ~14ms \xe2\x80\xa2 540p90"));
+    /* Neither rate nor latency is measured: N/A, never a number. */
+    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 ms N/A \xe2\x80\xa2 540p90"));
     assert(r.state[0] == 0 && r.dim == 1.0f);
-    /* The link's dB: the best antenna of a valid receiver, never of an invalid one. */
+    /* RSSI codes have no published scale: no dB. */
     s.rx_valid[0] = false; s.rx_valid[1] = true;
     s.rx_rssi[0] = 0x10; s.rx_rssi[1] = 0x10; s.rx_rssi[2] = 0x50; s.rx_rssi[3] = 0x90;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
-    assert(r.figures[2].known && !strcmp(r.figures[2].value, "~12") && !strcmp(r.figures[2].unit, "dB"));
-    /* VTX temperature level 4: ~50 C; level 8: at least 68 C, amber; heat protection: HOT, red. */
+    assert(!r.figures[2].shown);                               /* a raw code is not a dB */
+    /* VTX temperature level, as reported (not degrees); the top level amber; heat protection: HOT, red. */
     s.vtx_temp_raw = 0x84;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
-    assert(row_has(&r.rows[0], "~50C") && r.rows[0].parts[1].alert == 0);
+    assert(row_has(&r.rows[0], "T4/8") && r.rows[0].parts[1].alert == 0);
     s.vtx_temp_raw = 0x88;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
-    assert(row_has(&r.rows[0], "~68C+") && r.rows[0].parts[1].alert == 1);
+    assert(row_has(&r.rows[0], "T8/8") && r.rows[0].parts[1].alert == 1);
     s.vtx_temp_raw = 0xC8;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
     assert(row_has(&r.rows[0], "HOT") && r.rows[0].parts[1].alert == 2);
@@ -103,7 +102,7 @@ static void test_known(void) {
     /* Not locked: no estimate is made for a picture that is not there. */
     s.llock = false;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
-    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 -- \xe2\x80\xa2 540p90") && !strcmp(r.state, "IDLE"));
+    assert(row_has(&r.rows[1], "Mbps N/A \xe2\x80\xa2 ms N/A \xe2\x80\xa2 540p90") && !strcmp(r.state, "IDLE"));
     /* The mode is only shown once the VTX has reported it. */
     s.cam_reported = false;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);

@@ -1,5 +1,8 @@
 /* AIRYFIRM V4 phase 4 - estimates for what the goggle cannot measure.
  *
+ * NOT SHOWN since the final demo build: on screen even a "~" figure reads as a
+ * measurement. Kept, with its tests, as the record of the models.
+ *
  * The HDZero link gives the goggle no bitrate, no latency, no TX power, no
  * SNR and only a coarse VTX temperature level. fpvOS shows all of them, so
  * the Canopy shows an ESTIMATE where a model with a stated source exists,

@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "airy_canopy_bind.h"
-#include "airy_link_estimate.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -137,11 +136,10 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     }
 
     /* ---- RIGHT: the links, kestrel-gnd's default layout ----
-     * big Speed, small Distance, small2 the link's dB; RC and VIDEO tracks;
-     * the air unit's row and the video row. An ESTIMATE (airy_link_estimate)
-     * is always written with a leading "~". */
+     * big Speed, small Distance, RC and VIDEO tracks;
+     * the air unit's row and the video row. Only what was
+     * received or read is shown, no estimates. */
     const bool hdzero = s && s->source == AIRY_SRC_HDZERO;
-    const bool locked = hdzero && s->llock;
     if (fc_ok && fc->speed_kmh.have) {
         fmt_float(buf, sizeof(buf), fc->speed_kmh.value, 0);
         figure(&r->figures[0], true, buf, "km/h", stale);
@@ -153,19 +151,9 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
         if (d >= 1000) { fmt_float(buf, sizeof(buf), d / 1000.0f, 2); figure(&r->figures[1], true, buf, "km", stale); }
         else { fmt_float(buf, sizeof(buf), d, 0); figure(&r->figures[1], true, buf, "m", stale); }
     }
-    /* The link's dB: the best antenna of a receiver that reports valid. */
-    int margin = -1;
-    if (hdzero) {
-        for (int i = 0; i < 4; i++) {
-            if (!s->rx_valid[i / 2]) continue;
-            const int db = airy_est_margin_db(s->rx_rssi[i]);
-            if (db > margin) margin = db;
-        }
-    }
-    if (margin >= 0) {
-        snprintf(buf, sizeof(buf), "~%d", margin);
-        figure(&r->figures[2], true, buf, "dB", false);
-    }
+    /* No link dB (fpvOS's second small figure): the DM5680 gives an RSSI code
+     * without a published scale, so any dB would be invented. The codes are in
+     * Diagnostics as RAW. */
     /* The control link (kestrel-gnd: RC, "RC --" where the FC shows none). */
     const bool have_lq = fc_ok && fc->lq_pct.have;
     track(&r->tracks[0], have_lq ? "RC LQ" : "RC --", have_lq, have_lq ? fc->lq_pct.value / 100.0f : 0,
@@ -176,7 +164,7 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     track(&r->tracks[1], "VIDEO", vlq >= 0, vlq / 8.0f, AIRY_CANOPY_SEGS_THIN, true, false);
     if (vlq >= 0) r->tracks[1].link_alert = (uint8_t)(vlq <= 1 ? 2 : vlq <= 3 ? 1 : 0);
     /* The air unit: frequency, TX power (Betaflight's VTX element, when the
-     * pilot shows it), temperature (estimated from the VTX's level). */
+     * pilot shows it), temperature level. */
     r->rows[0].shown = true;
     r->rows[0].icon = AIRY_CANOPY_ICON_DRONE;
     if (hdzero && s->channel_mhz > 0) snprintf(buf, sizeof(buf), "VTX %dMHz", s->channel_mhz);
@@ -187,26 +175,23 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
         snprintf(buf, sizeof(buf), " \xe2\x80\xa2 %s", fc->vtx_pit ? "PIT" : fc->vtx_pwr);
         text(&r->rows[0], buf, 0, 0);
     }
-    int vtx_c = 0; bool at_least = false, heat = false;
-    if (hdzero && airy_est_vtx_temp(s->vtx_temp_raw, &vtx_c, &at_least, &heat)) {
+    /* The VTX reports a temperature level 0..8, not degrees, and which
+     * degrees a level stands for depends on the VTX model: the level it is. */
+    if (hdzero && (s->vtx_temp_raw & 0x80)) {
+        const int level = (s->vtx_temp_raw & 0x0F) > 8 ? 8 : s->vtx_temp_raw & 0x0F;
+        const bool heat = (s->vtx_temp_raw & 0x40) != 0;      /* it has cut its power */
         if (heat) snprintf(buf, sizeof(buf), " \xe2\x80\xa2 HOT");
-        else snprintf(buf, sizeof(buf), " \xe2\x80\xa2 ~%dC%s", vtx_c, at_least ? "+" : "");
-        text(&r->rows[0], buf, heat ? 2 : at_least ? 1 : 0, 0);
+        else snprintf(buf, sizeof(buf), " \xe2\x80\xa2 T%d/8", level);
+        text(&r->rows[0], buf, heat ? 2 : level == 8 ? 1 : 0, 0);
     }
-    /* The video row, as kestrel-gnd's rate_line: rate, latency, mode. The
-     * received rate cannot be measured on HDZero: N/A, never a nominal. */
+    /* The video row, as kestrel-gnd's rate_line: rate, latency, mode. Neither
+     * the received rate nor the latency can be measured here: N/A, never a
+     * nominal figure. */
     r->rows[1].shown = true;
     r->rows[1].icon = AIRY_CANOPY_ICON_GOGGLES;
     const char *mode = airy_diag_video_mode_name(s ? s->cam_mode : -1);
     const bool mode_known = hdzero && s->cam_reported && mode[0] != 'N';
-    if (locked && mode_known) {
-        const int ms = airy_est_latency_ms(airy_est_mode_fps(mode));
-        char lat[16] = "--";
-        if (ms > 0) snprintf(lat, sizeof(lat), "~%dms", ms);
-        snprintf(buf, sizeof(buf), "Mbps N/A \xe2\x80\xa2 %s \xe2\x80\xa2 %s", lat, mode);
-    } else {
-        snprintf(buf, sizeof(buf), "Mbps N/A \xe2\x80\xa2 -- \xe2\x80\xa2 %s", mode_known ? mode : "--");
-    }
+    snprintf(buf, sizeof(buf), "Mbps N/A \xe2\x80\xa2 ms N/A \xe2\x80\xa2 %s", mode_known ? mode : "--");
     text(&r->rows[1], buf, 0, 0);
     /* The right blade's word when the picture is not locked (kestrel: IDLE,
      * the panel dimmed to its idle floor, holding the last readings). */

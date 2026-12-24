@@ -54,7 +54,8 @@ A perspective HUD with two "wings" in the lower corners, ported from the Canopy 
 - **4:3 layout by default**, with 16:9 as an option. This moves the HUD only; it does not change the
   picture or the OSD mode.
 
-Values marked `~` (latency, dB margin, VTX temperature) are **model estimates, not measurements**.
+Every number on the HUD is received or read from the flight controller. What cannot be measured, such as
+bitrate and latency, is shown as `N/A`; there are no estimates.
 
 ### Diagnostics (V3)
 

@@ -3,17 +3,15 @@
  * AIRYFIRM Canopy HUD - what the wings say, laid out as kestrel-gnd's
  * default Canopy (canopy_slots.cpp default_layout). A reading AIRYFIRM can
  * measure, read or that is configured is drawn as is; one it cannot measure
- * is either an ESTIMATE from a model with a stated source (airy_link_estimate.h),
- * always written with a leading "~", or "--" / left out.
+ * is "N/A", "--" or left out, never an estimate.
  *
  *   left wing, the aircraft: cell V, amps, CELL / SAG, Betaflight's warning
  *     or DISARMED, flight mode and timer - all read from Betaflight's own OSD
  *     glyphs (airy_fc_osd); the goggle's temperature and supply.
- *   right wing, the links: speed and home distance (Betaflight, GPS), the
- *     link's dB (~, from raw RSSI), RC LQ (Betaflight), VIDEO (receiver VLQ),
- *     "VTX <MHz> * <mW> * ~<C>" (configured channel, Betaflight's VTX
- *     element, VTX temperature level), "Mbps N/A * ~ms * <mode>" (ms an estimate,
- *     the mode the VTX reported).
+ *   right wing, the links: speed and home distance (Betaflight, GPS), RC LQ
+ *     (Betaflight), VIDEO (receiver VLQ), "VTX <MHz> * <mW> * T<level>/8"
+ *     (configured channel, Betaflight's VTX element, the VTX's temperature
+ *     level), "Mbps N/A * ms N/A * <mode>" (the mode the VTX reported).
  */
 #pragma once
 #include <stdbool.h>
