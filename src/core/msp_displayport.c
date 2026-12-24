@@ -472,6 +472,10 @@ void parser_osd(uint8_t row, uint8_t *rx_buf) {
     pageNum = chNum + 7;
     pageNum = pageNum >> 3;
 
+    // A damaged mask can claim more cells than a packet holds.
+    if (ptr + chNum + pageNum > RXBUF_SIZE)
+        return;
+
     for (i = 0; i < pageNum; i++)
         page_buf[i] = rx_buf[ptr + chNum + i];
 
@@ -517,6 +521,10 @@ void clear_screen() {
 }
 
 void update_osd(uint16_t *line_buf, uint8_t row) {
+    // The row comes from the packet (0..31): a VTX with a 53x20 canvas sends
+    // rows 18 and 19, which were written past the end of fc_osd.
+    if (row >= HD_VMAX)
+        return;
     memcpy(fc_osd[row], line_buf, HD_HMAX * sizeof(uint16_t));
     fc_osd_touch();
     osd_signal_update();
