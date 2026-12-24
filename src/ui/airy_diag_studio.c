@@ -134,6 +134,10 @@ void airy_studio_init(lv_obj_t *hd,lv_obj_t *fhd) {
         lv_chart_set_point_count(v->chart,60);
         lv_chart_set_div_line_count(v->chart,2,3);
         lv_obj_set_style_size(v->chart,0,LV_PART_INDICATOR);
+        /* The theme draws it on white, which glares over the picture. */
+        lv_obj_set_style_bg_opa(v->chart,LV_OPA_TRANSP,0);
+        lv_obj_set_style_border_color(v->chart,lv_color_hex(0x606060),0);
+        lv_obj_set_style_line_color(v->chart,lv_color_hex(0x404040),0);
         uint32_t colors[]={0x70CFFF,0xFFD060,0x70FF90,0xF080FF};
         for(int j=0;j<4;j++) v->series[j]=lv_chart_add_series(v->chart,lv_color_hex(colors[j]),LV_CHART_AXIS_PRIMARY_Y);
         lv_obj_add_flag(v->panel,LV_OBJ_FLAG_HIDDEN);
