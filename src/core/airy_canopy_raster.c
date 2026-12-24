@@ -85,17 +85,27 @@ static bool quad_box(const airy_canopy_quad_t *q, int cx1, int cy1, int cx2, int
  * lost strokes, on the goggle as in the emulator). The GPU original has its
  * minification filter for this. */
 static uint8_t *shrink(const uint8_t *src, int w, int h, int n, int *ow, int *oh) {
+    /* With an empty border of one, so the sampler needs no bounds checks. */
     *ow = (w + n - 1) / n; *oh = (h + n - 1) / n;
-    uint8_t *out = malloc((size_t)*ow * *oh);
+    const int stride = *ow + 2;
+    uint8_t *out = calloc((size_t)stride * (*oh + 2), 1);
     if (!out) return NULL;
-    const unsigned area = (unsigned)(n * n);
-    for (int y = 0; y < *oh; y++)
+    if (n == 1) {
+        for (int y = 0; y < h; y++) memcpy(out + (size_t)(y + 1) * stride + 1, src + (size_t)y * w, (size_t)w);
+        return out;
+    }
+    const uint32_t scale = (65536u + (unsigned)(n * n) / 2) / (unsigned)(n * n);
+    for (int y = 0; y < *oh; y++) {
+        const int y1 = (y + 1) * n < h ? (y + 1) * n : h;
+        uint8_t *o = out + (size_t)(y + 1) * stride + 1;
         for (int x = 0; x < *ow; x++) {
             unsigned sum = 0;
-            const int x1 = (x + 1) * n < w ? (x + 1) * n : w, y1 = (y + 1) * n < h ? (y + 1) * n : h;
-            for (int v = y * n; v < y1; v++) for (int u = x * n; u < x1; u++) sum += src[(size_t)v * w + u];
-            out[(size_t)y * *ow + x] = (uint8_t)((sum + area / 2) / area);
+            const int x0 = x * n, x1 = x0 + n < w ? x0 + n : w;
+            for (int v = y * n; v < y1; v++) { const uint8_t *r = src + (size_t)v * w; for (int u = x0; u < x1; u++) sum += r[u]; }
+            sum = (sum * scale + 32768) >> 16;
+            o[x] = (uint8_t)(sum > 255 ? 255 : sum);
         }
+    }
     return out;
 }
 
@@ -116,37 +126,43 @@ bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
     /* Two by two samples a pixel, on a source averaged to about half a screen
      * pixel: sharper than one sample on a source averaged to a whole one. */
     const bool fine = ratio > 1.4f;
-    const int n = (int)(ratio / 2 + 0.3f);
-    const float step = n > 1 && n <= 32 ? (float)n : 1.0f, full_w = src_w / step, full_h = src_h / step;
-    uint8_t *small = NULL;
-    if (n > 1 && n <= 32) {
-        small = shrink(src, src_w, src_h, n, &src_w, &src_h);
-        if (!small) { airy_canopy_a8_free(out); return false; }
-        src = small;
-    }
-#define AT(X, Y) (((X) < 0 || (Y) < 0 || (X) >= src_w || (Y) >= src_h) ? 0.0f : (float)src[(size_t)(Y) * src_w + (X)])
+    int n = (int)(ratio / 2 + 0.3f);
+    if (n < 1) n = 1;
+    if (n > 32) n = 32;
+    const float full_w = (float)src_w / n * 256.0f, full_h = (float)src_h / n * 256.0f;   /* in 1/256 of a source pixel */
+    int sw, sh;
+    uint8_t *small = shrink(src, src_w, src_h, n, &sw, &sh);
+    if (!small) { airy_canopy_a8_free(out); return false; }
+    const int stride = sw + 2, subs = fine ? 2 : 1;
+    const float du = (float)(m[0] / subs), dv = (float)(m[3] / subs), dd = (float)(m[6] / subs);
     for (int y = 0; y < out->height; ++y) {
-      for (int sub = 0; sub < (fine ? 4 : 1); sub++) {
-        const double px = out->x + (fine ? (sub & 1 ? 0.75 : 0.25) : 0.5), py = out->y + y + (fine ? (sub & 2 ? 0.75 : 0.25) : 0.5);
-        double nx = m[0] * px + m[1] * py + m[2], ny = m[3] * px + m[4] * py + m[5];
-        double den = m[6] * px + m[7] * py + m[8];
-        for (int x = 0; x < out->width; ++x, nx += m[0], ny += m[3], den += m[6]) {
-            if (fabs(den) < 1e-12) continue;
-            const double r = 1 / den;
-            const float u = (float)(nx * r), v = (float)(ny * r);
-            if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) continue;
-            const float sx = u * full_w - 0.5f, sy = v * full_h - 0.5f;
-            const int ix = (int)floorf(sx), iy = (int)floorf(sy);
-            const float fx = sx - ix, fy = sy - iy;
-            const float a = (AT(ix, iy) * (1 - fx) + AT(ix + 1, iy) * fx) * (1 - fy) +
-                            (AT(ix, iy + 1) * (1 - fx) + AT(ix + 1, iy + 1) * fx) * fy;
-            uint8_t *o = &out->pixels[(size_t)y * out->width + x];
-            if (!fine) *o = (uint8_t)lroundf(a);
-            else *o = (uint8_t)(*o + ((int)a + (sub & 1) * 2 + (sub >> 1)) / 4);   /* 0..255: four quarters, dithered down */
+        uint8_t *o = &out->pixels[(size_t)y * out->width];
+        for (int row = 0; row < subs; row++) {
+            const double px = out->x + 0.5 / subs, py = out->y + y + (row + 0.5) / subs;
+            float nx = (float)(m[0] * px + m[1] * py + m[2]), ny = (float)(m[3] * px + m[4] * py + m[5]);
+            float den = (float)(m[6] * px + m[7] * py + m[8]);
+            for (int x = 0; x < out->width; ++x) {
+                unsigned sum = 0;
+                for (int k = 0; k < subs; k++, nx += du, ny += dv, den += dd) {
+                    /* 0 <= nx/den <= 1 and the same for ny, before dividing */
+                    const float a = den < 0 ? -nx : nx, b = den < 0 ? -ny : ny, e = den < 0 ? -den : den;
+                    if (!(a >= 0 && a <= e && b >= 0 && b <= e) || e < 1e-12f) continue;
+                    const float r = 1.0f / e;
+                    /* + 128: half a pixel into the border, never negative */
+                    const int sx = (int)(a * r * full_w) + 128, sy = (int)(b * r * full_h) + 128;
+                    int ix = sx >> 8, iy = sy >> 8;
+                    if (ix > sw) ix = sw;
+                    if (iy > sh) iy = sh;
+                    const unsigned fx = sx & 255, fy = sy & 255;
+                    const uint8_t *t = small + (size_t)iy * stride + ix;
+                    const unsigned top = t[0] * (256 - fx) + t[1] * fx, low = t[stride] * (256 - fx) + t[stride + 1] * fx;
+                    sum += (top * (256 - fy) + low * fy) >> 8;                   /* 0 .. 255 * 256 */
+                }
+                if (fine) o[x] = (uint8_t)(o[x] + (sum + 256u * (unsigned)row + 256u) / 1024u);
+                else o[x] = (uint8_t)((sum + 128) >> 8);
+            }
         }
-      }
     }
-#undef AT
     free(small);
     return true;
 }
