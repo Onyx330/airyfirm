@@ -1,18 +1,37 @@
 # AIRYFIRM
 
+[![Host tests](https://github.com/Onyx330/airyfirm/actions/workflows/host_tests.yml/badge.svg?branch=main)](https://github.com/Onyx330/airyfirm/actions/workflows/host_tests.yml)
+[![Emulator](https://github.com/Onyx330/airyfirm/actions/workflows/build_emulator.yml/badge.svg?branch=main)](https://github.com/Onyx330/airyfirm/actions/workflows/build_emulator.yml)
+
 Experimental custom firmware and HUD for the **HDZero BoxPro** FPV goggle, built on top of
 [ripples' custom HDZero goggle firmware](https://github.com/LVTY-AI/hdzero-goggle) 1.2.2, which is
 itself based on the official [HDZero Goggle firmware](https://github.com/hd-zero/hdzero-goggle).
 
 > [!WARNING]
-> **Not flight-ready. Not validated on hardware.**
-> Everything here has been tested only by host unit tests, a desktop emulator, and an ARM
-> cross-build. It has never been verified on a physical BoxPro or in flight. A successful build or
-> emulator run is not evidence that it is safe to flash or fly. No firmware binaries are published here.
+> **Experimental. Not flight-validated.**
+> AIRYFIRM has been tested with host unit tests, a desktop emulator and ARM cross-builds. It has never
+> been verified on a physical BoxPro or in flight. A passing build or test is not evidence that it is
+> safe to flash or fly. This project does not release firmware images.
 
 ![Canopy HUD on the 4:3 picture area](docs/images/canopy-4x3.png)
 
 *Desktop emulator with synthetic flight-controller data. Not a recording from a goggle.*
+
+## Engineering highlights
+
+- **Reading flight data from what is already there.** The goggle receives Betaflight's OSD as character
+  cells, not telemetry. AIRYFIRM parses those cells back into values, rejects ambiguous readings, and
+  drops anything older than 1.5 seconds.
+- **Safety over appearance.** The HUD hides only the telemetry it replaces. Any text it does not
+  recognise stays on screen. This is tested against all warnings and arming-disabled reasons of
+  Betaflight 4.5.3, plus 200,000 random words.
+- **Performance measured on ARM code.** Counting ARM instructions under `qemu-arm` showed 35% of a HUD
+  refresh going to software division. Replacing it, with byte-identical output, cut an in-flight refresh
+  from 31.7M to 9.9M instructions. On-device timing is still unmeasured.
+- **No invented numbers.** Received bitrate has no accessible counter, so the HUD shows `Mbps N/A`
+  instead of a plausible constant.
+- **Testing without hardware.** Unit tests, sanitizer builds, stateful fuzzing that simulates torn frames
+  and flight-controller reboots, and scripted emulator scenarios.
 
 ## Features
 
@@ -64,8 +83,8 @@ All images are from the emulator, with synthetic data.
 
 | Hardware | Status |
 |---|---|
-| HDZero BoxPro | Development target. Builds; **untested on the device** |
-| HDZero Goggle, Goggle 2 | Code inherited from upstream. AIRYFIRM changes are not built or tested for them |
+| HDZero BoxPro | Development target. Cross-builds; **untested on the device** |
+| HDZero Goggle, Goggle 2 | Inherited from upstream. Cross-builds, but AIRYFIRM features are not tested for them |
 | Other goggles | Not supported |
 
 Canopy flight data needs Betaflight. With other flight controllers (for example INAV) their own OSD is
@@ -89,7 +108,8 @@ engineering notes, most of which are in Turkish.
 
 ## Building
 
-Verified on Ubuntu 22.04 for the BoxPro target. Building on Windows is not supported.
+The firmware is built from source; no images are published. Verified on Ubuntu 22.04 for the BoxPro
+target. Building the firmware on Windows is not supported.
 
 ```bash
 sudo apt install build-essential cmake python3 wget bzip2
@@ -100,21 +120,28 @@ cd build_boxpro
 make -j"$(nproc)"          # output in build_boxpro/out/
 ```
 
-### Host tests
+**Flashing is not recommended.** There is no tested release. Anyone who experiments does so at their own
+risk and should have the official firmware and a recovery method ready first.
+
+### Tests and emulator
 
 ```bash
-cd test/airyfirm_ui
-make run
+make -C test/airyfirm_ui run                                    # HUD, OSD reader, profiles, diagnostics
+for t in test/safety/test_*.py; do python3 "$t" || break; done  # memory-safety and layout regressions
 ```
 
-### Emulator
+The real interface code also runs on a desktop with SDL2: see [docs/emulator.md](docs/emulator.md).
 
-The interface can be run on a desktop with SDL2. See [docs/emulator.md](docs/emulator.md).
+### Continuous integration
 
-### Installation
+| Workflow | Trigger | What it does |
+|---|---|---|
+| Host tests | Every push and pull request | Unit and safety tests; HUD tests and fuzzing with ASan and UBSan |
+| Build Emulator | Every push and pull request | Builds the desktop emulator for Linux, Windows and macOS, and checks that the Goggle and BoxPro menus are drawn |
+| Firmware build (BoxPro, Goggle, Goggle 2) | Manual only | Proves that the ARM firmware builds and records its SHA-256; does not upload the image |
+| AIRYFIRM BoxPro validation | Manual only | Compares the build with upstream 1.2.2 and stores logs and hashes |
 
-There is no tested release, so no flashing procedure is recommended. If you choose to experiment, you do
-so at your own risk; have the official firmware and a recovery method ready first.
+No workflow creates a release or uploads a firmware image.
 
 ## Known limitations
 
@@ -129,8 +156,9 @@ so at your own risk; have the official firmware and a recovery method ready firs
 
 ## Status
 
-Active, experimental, single-developer project. The next step is supervised bench validation on a real
-BoxPro. Much of the code was written with AI coding assistants; the commit history records this.
+Active experimental project by [Onyx330](https://github.com/Onyx330), and **not flight-validated**. The
+next step is supervised bench validation on a real BoxPro. Much of the code was written with AI coding
+assistants; the commit history records this.
 
 ## Credits and licensing
 
