@@ -1,6 +1,7 @@
 #include "screen.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 
 static pthread_mutex_t screen_control_mutex = PTHREAD_MUTEX_INITIALIZER;
 static bool requested_on = true;
@@ -8,6 +9,11 @@ static uint32_t inhibit_mask;
 static bool request_seen;
 static bool effective_known;
 static bool effective_on;
+static atomic_bool panel_lit = true;
+
+bool screen_panel_lit(void) {
+    return atomic_load(&panel_lit);
+}
 
 static void apply_effective_locked(void) {
     bool desired_on = requested_on && (inhibit_mask == 0);
@@ -18,7 +24,10 @@ static void apply_effective_locked(void) {
     if (!request_seen || !screen.display_raw || (effective_known && effective_on == desired_on))
         return;
 
+    if (!desired_on)
+        atomic_store(&panel_lit, false);
     screen.display_raw(desired_on);
+    atomic_store(&panel_lit, desired_on);
     effective_on = desired_on;
     effective_known = true;
 }

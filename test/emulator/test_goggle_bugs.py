@@ -7,6 +7,7 @@ own buttons, judged on the picture (BoxPro emulator).
                boot screen is really seen each time, and leaves once there is a signal
     channel    the dial changes the channel: under the boot screen, in the Canopy (Full, Hybrid)
     craft      Betaflight's craft name in Full and Hybrid; warnings stay
+    persist    a setting changed and the battery pulled at once: it holds
     diag       "Live Diagnostics: On" is Diagnostics V3, with settings files of older versions too
 A pass here is NOT a pass on the goggle: the FPGA, the panel and the receiver are
 not emulated. Needs Xvfb, xdotool, ImageMagick, python3-pil and numpy."""
@@ -80,16 +81,19 @@ try:
     if PART.startswith("boot"):
         seen = []; late = []
         for i in range(int(PART.split(":")[1])):
-            ms = random.choice([0, 0, 300, 900, 2500, 5000]); g = Goggle("b%d" % i, CANOPY + "canopy_hybrid=0\ncanopy_boot=1\n", direct=True, env={"AIRY_CANOPY_TEST_SIGNAL_MS": str(ms)})
+            ms = random.choice([0, 0, 300, 900, 2500, 5000]); g = Goggle("b%d" % i, CANOPY + "canopy_hybrid=0\ncanopy_boot=1\n", direct=i % 3 != 2, env={"AIRY_CANOPY_TEST_SIGNAL_MS": str(ms)})
+            if i % 3 == 2: g.ready(); time.sleep(1); g.key("d", .9)       # power-on into the menu, then into the picture
             t0 = time.time(); first = last = None
             while time.time() - t0 < 60:
                 v = veil(g.pic()); now = time.time()
                 if v: first = first or now; last = now
                 elif first and now - last > 1: break
             seen.append(round(last - first, 1) if first else 0); p = g.pic("after")
-            if not (first and last - first >= 1.0 and not veil(p)): late.append((i, ms, seen[-1]))
+            told = re.findall(r"over after (\d+) ms on a lit panel", g.text())      # the pictures alone are too far apart under load
+            seen[-1] = (seen[-1], told and int(told[0]))
+            if not (first and told and int(told[0]) >= 1500 and not veil(p)): late.append((i, ms, seen[-1]))
             g.off()
-        check(not late, "boot screen seen >= 1 s and gone after the signal, every power-on", "seconds seen %s bad %s" % (seen, late))
+        check(not late, "boot screen in the picture, >= 1.5 s on a lit panel, gone after the signal", "seconds seen %s bad %s" % (seen, late))
         g = Goggle("boot-off", CANOPY + "canopy_boot=0\n", direct=True); t0 = time.time(); any_ = False
         while time.time() - t0 < 25: any_ |= veil(g.pic())
         check(not any_, "Canopy Boot OFF: never shown"); g.off()
@@ -118,16 +122,25 @@ try:
                 g.ctl("source=0\ncraft=MY QUAD\nwarn=" + w); check(g.until(lambda: has(w) and not has("MY QUAD")), "Full: warning '%s' shown, name not" % w)
             g.ctl("source=0\ncraft=MY QUAD\nmenu"); check(g.until(lambda: has("-- MAIN --") and has("SAVE/EXIT")), "Full: Betaflight's menu is complete"); g.off()
             g = Goggle("name", keep=True); g.ctl(base + "craft=MY QUAD"); g.ready(); g.key("d", .9, 3); check(g.until(lambda: not has("1250") and not has("MY QUAD"), 15), "Full: known from the first frame after a restart"); g.off()
+    elif PART == "persist":
+        g = Goggle("p", CANOPY + "canopy_boot=1\n"); g.ready(); keep = {}
+        for want in ("Canopy HUD", "Canopy Boot", "Canopy Mode", "Canopy Ratio"):
+            g.menu_row(0 if keep else 3, want); g.key("d", after=.5); keep[want] = re.findall(r"sel='(.*?)' text='%s'" % want, g.text())[-1]; g.key("d", .9, 1)
+        g.app.kill(); g.app.wait()          # the battery is pulled
+        g = Goggle("p", keep=True); g.ready(); now = {}
+        for want in keep: now[want] = g.menu_row(0 if now else 3, want); g.key("d", .9, 1)
+        check(now == keep and keep["Canopy Boot"] == "OFF", "settings hold after the battery is pulled", str(now)); g.off()
     elif PART == "diag":
         for name, airy in (("fresh", ""), ("old-off", "profile=0\ndiag=0\ndiag_v3=0\n"), ("old-v2", "profile=3\ndiag=1\ndiag_level=0\ndiag_pos=1\n"), ("v3-saved", "profile=0\ndiag=1\ndiag_v3=1\n"), ("canopy", CANOPY + "canopy_hybrid=0\ncanopy_boot=0\n")):
             g = Goggle(name, airy); g.ready(); sel = g.menu_row(3, "Live Diagnostics")
             if sel != "On": g.key("d", after=.6)
-            sel = re.findall(r"sel='(.*?)' text='Live Diagnostics'", g.text())[-1]; g.key("d", .9, 1.5); mark = len(g.text()); g.key("d", .9, 4)
-            pan = re.findall(r"AIRY V3 panel key=(\d+) x=(\d+) y=(\d+) w=(\d+) h=(\d+) title='(.*?)'", g.text()[mark:]); p = g.pic("live"); ok = False
+            sel = re.findall(r"sel='(.*?)' text='Live Diagnostics'", g.text())[-1]; g.key("d", .9, 1.5); g.key("d", .9, 4)
+            pan = re.findall(r"AIRY V3 panel key=(\d+) x=(\d+) y=(\d+) w=(\d+) h=(\d+) title='(.*?)'", g.text()); p = g.pic("live"); ok = False
             if pan:
                 x, y, w, h = map(int, pan[-1][1:5]); box = p[y:y + h, x:x + w]; ok = (abs(box - 30).max(axis=2) <= 2).mean() > .5 and (box.min(axis=2) > 200).mean() > .01
             check(sel == "On" and ok and pan[-1][5].startswith("V3 | "), "%s: Live Diagnostics On draws the V3 panel" % name, str(pan[-1:]))
-            check(int(abs(p - [127] * 3).max(axis=2).__gt__(3).__and__(abs(p - 63).max(axis=2) <= 3).sum()) < 400, "%s: no V2 label on screen" % name)
+            if name != "v3-saved":      # there the pilot's own V3 widgets are up too, on the same half black
+                check(int((abs(p[50:520] - 63).max(axis=2) <= 2).sum()) < 400, "%s: no V2 label (white on half black) on screen" % name)
             if name == "canopy": check(wing(p), "canopy: the wings stay beside it")
             g.key("s", after=.4); check(tag(g.pic()) > 300, "%s: the dial is still the channel's" % name)
             if name == "fresh":

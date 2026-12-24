@@ -11,18 +11,20 @@
 #include "core/osd.h"
 #include "core/settings.h"
 #include "driver/dm5680.h"
+#include "driver/screen.h"
 #include "platform/paths.h"
 #include "ui/page_common.h"
 
 static lv_obj_t *veil,*title,*loader,*bar;
 static uint32_t *title_pixels;
 static bool finished,transitioning;
-/* How long the boot screen has really been on screen: a turn of the UI loop
- * counts for at most TURN_MS, because while a source switch holds the loop for
- * seconds the panel is off or shows an old frame. By the clock alone the screen
- * could be over before its first frame was seen. */
+/* How long the boot screen has really been on screen. Only turns of the UI loop
+ * with the panel lit count, each for at most TURN_MS: a source switch holds the
+ * loop for seconds, and when the drone's picture arrives its camera mode power
+ * cycles the panel while the loop runs on. By the clock alone the boot screen
+ * was over before anyone saw it, depending on when the signal came. */
 #define SEEN_MS 1500
-#define TURN_MS 60
+#define TURN_MS 150
 static uint32_t seen_ms,last_turn;
 static unsigned choice;
 
@@ -154,6 +156,7 @@ static void create_splash(void) {
     lv_anim_set_time(&anim,1100); lv_anim_set_repeat_count(&anim,LV_ANIM_REPEAT_INFINITE);
     lv_anim_set_playback_time(&anim,1100); lv_anim_start(&anim);
     last_turn=lv_tick_get();
+    LOGI("AIRY boot screen: up");
 }
 
 static void drop(void) {
@@ -180,10 +183,12 @@ void airy_canopy_splash_update(void) {
     }
     const uint32_t turn=lv_tick_elaps(last_turn);
     last_turn=lv_tick_get();
-    seen_ms+=turn>TURN_MS?TURN_MS:turn;
+    const bool lit=screen_panel_lit();
+    if(lit) seen_ms+=turn>TURN_MS?TURN_MS:turn;
     /* A flat battery or an overheating goggle does not wait for the signal. */
     if(seen_ms>=SEEN_MS && osd_goggle_warning_on()) { drop(); finished=true; return; }
-    if(!transitioning && seen_ms>=SEEN_MS && video_ready()) {
+    if(!transitioning && lit && seen_ms>=SEEN_MS && video_ready()) {
+        LOGI("AIRY boot screen: over after %u ms on a lit panel",(unsigned)seen_ms);
         transitioning=true;
         lv_anim_del(bar,NULL);
         lv_anim_t anim; lv_anim_init(&anim);

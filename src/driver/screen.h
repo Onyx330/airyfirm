@@ -46,6 +46,9 @@ void screen_display_request(bool on);
 void screen_set_inhibited(uint32_t reasons, bool inhibited);
 bool screen_inhibit_active(uint32_t reasons);
 bool screen_effective_on(void);
+// Whether the panel is lit right now, without waiting for a power cycle in
+// progress (screen_effective_on() waits up to ~0.4 s for one).
+bool screen_panel_lit(void);
 
 // Force the next screen.vtmg() to reprogram the OLED even if the mode is
 // unchanged -- e.g. G1 Auto NTSC/PAL (720p50/720p60 share mode 1), or a fresh

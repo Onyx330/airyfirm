@@ -11,6 +11,7 @@
 #include "core/common.hh"
 #include "ui/page_common.h"
 #include "ui/ui_porting.h"
+#include "ui/airy_canopy_view.h"
 #include "ui/airy_theme.h"
 #include <log/log.h>
 #include <minIni.h>
@@ -396,6 +397,15 @@ void airy_studio_update(const airy_diag_snapshot_t *s,int fhd,const uint8_t *hid
     osd_fc_grid_snapshot(fhd,cells,&grid.rows,&grid.cols,&grid.cell_w,&grid.cell_h,&grid.off_x,&grid.off_y);
     grid.cells=cells;
     if(hide) for(int i=0;i<grid.rows*grid.cols;i++) if(airy_fc_cell_hidden(hide[i],built_for[i],cells[i])) cells[i]=0x20;
+    /* The wings are taken too. */
+    for(int side=0;side<2;side++) {
+        int wx,wy,ww,wh; const uint32_t *px;
+        if(grid.cell_w<=0 || grid.cell_h<=0 || !airy_canopy_view_wing(fhd,side==0,&wx,&wy,&ww,&wh,&px)) continue;
+        for(int row=0;row<grid.rows;row++) for(int col=0;col<grid.cols;col++) {
+            const int cx=grid.off_x+col*grid.cell_w, cy=grid.off_y+row*grid.cell_h;
+            if(cx+grid.cell_w>wx && cx<wx+ww && cy+grid.cell_h>wy && cy<wy+wh) cells[row*grid.cols+col]='#';
+        }
+    }
     char text[1536];
     const bool widgets=active ? editing || multi : g_setting.airy.diag_v3; /* diag_v3: a widget layout was saved */
     for(int i=0;i<AIRY_WIDGETS;i++)
@@ -415,8 +425,10 @@ void airy_studio_update(const airy_diag_snapshot_t *s,int fhd,const uint8_t *hid
         shown[fhd][i]=w;
         const uint32_t colors[]={0xFFFFFF,0x70CFFF,0x70FF90,0xFFD060,0xF080FF,0xFF9090};
         lv_obj_set_style_text_color(v->widget[i],lv_color_hex(colors[w.theme]),0);
-        lv_obj_set_style_bg_color(v->widget[i],lv_color_black(),0);
-        lv_obj_set_style_bg_opa(v->widget[i],w.background?w.opacity:LV_OPA_TRANSP,0);
+        /* As the panel: on a keyed display a half black ground is a grey one, and
+         * white text on it (63 + 5 of 15 steps) hits the key. */
+        lv_obj_set_style_bg_color(v->widget[i],lv_color_make(30,30,30),0);
+        lv_obj_set_style_bg_opa(v->widget[i],w.background?LV_OPA_COVER:LV_OPA_TRANSP,0);
         }
         lv_obj_update_layout(v->widget[i]);
         bool overlaps=airy_diag_fc_overlap(&grid,w.x*scale/2,w.y*scale/2,lv_obj_get_width(v->widget[i]),lv_obj_get_height(v->widget[i]))>0;

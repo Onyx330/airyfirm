@@ -59,7 +59,8 @@ try:
         while pos < page: key("s"); time.sleep(.25); pos += 1
         r = step("d")
         if page == 0: time.sleep(14)                    # Scan Now scans on entry
-        if r is None: key("d", .9); time.sleep(1); continue   # a page without rows
+        if r is None or r["page"] == "Image Setting":       # no rows, or its own full-screen editor
+            key("d", .9); time.sleep(2.5); key("d", .9) if r else None; time.sleep(1); continue
         name, n = r["page"], r["max"]; got = {}
         for k in "sw":
             for i in range(n + 1):

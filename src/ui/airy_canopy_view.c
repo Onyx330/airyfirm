@@ -76,7 +76,14 @@ static bool place(wing_t *w, lv_obj_t *parent, bool left, int sw, int sh, int ox
     return true;
 }
 
-static void paint(wing_t *w, bool left, const airy_canopy_panel_t *p, uint8_t opacity) {
+static void paint(wing_t *w, bool left, const airy_canopy_panel_t *panel, uint8_t opacity) {
+    /* The editor's opacity is the ground's darkness. As the image's opacity it
+     * would mix the whole wing, text too, with the key grey: there is no alpha
+     * behind it on the goggle. */
+    static airy_canopy_panel_t shaded;
+    shaded = *panel;
+    shaded.shade *= opacity / 255.0f;
+    const airy_canopy_panel_t *p = &shaded;
     if (!w->drawn || memcmp(&w->last, p, sizeof(*p))) {
         /* The surface is in the projected picture's coordinates. */
         airy_canopy_surface_t s = {w->x - w->offset_x, w->y, w->w, w->h, w->pixels};
@@ -87,8 +94,6 @@ static void paint(wing_t *w, bool left, const airy_canopy_panel_t *p, uint8_t op
         renders++;
         lv_obj_invalidate(w->canvas);
     }
-    if (lv_obj_get_style_img_opa(w->canvas, LV_PART_MAIN) != opacity)
-        lv_obj_set_style_img_opa(w->canvas, opacity, 0);
     if (lv_obj_has_flag(w->canvas, LV_OBJ_FLAG_HIDDEN)) lv_obj_clear_flag(w->canvas, LV_OBJ_FLAG_HIDDEN);
 }
 
