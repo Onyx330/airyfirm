@@ -223,7 +223,14 @@ void osd_llock_show(bool bShow) {
 void osd_rec_show(bool bShow) {
     char buf[128];
 
-    if (!bShow || !osd_elem_shown(OSD_GOGGLE_SD_REC)) {
+    // The Canopy shows REC on its left wing. Without that wing on screen
+    // (Hybrid, a message under it, HUD off) recording had no sign at all.
+    int x, y, w, h;
+    const uint32_t *px;
+    const bool rec_unseen = g_setting.airy.profile == AIRY_PROFILE_CANOPY && dvr_is_recording &&
+                            !airy_canopy_view_wing(is_fhd, true, &x, &y, &w, &h, &px);
+
+    if (!bShow || !(osd_elem_shown(OSD_GOGGLE_SD_REC) || rec_unseen)) {
         lv_obj_add_flag(g_osd_hdzero.sd_rec[is_fhd], LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -1537,7 +1544,8 @@ void osd_signal_update() {
  *                               "top", "menu", "stats", "dead" (the VTX repeats the
  *                               last rows), "silent", "unlocked",
  *                               "source=N" (source_t), "profile=N",
- *                               "hybrid=0|1", "ratio43=0|1", "cam43=0|1".
+ *                               "hybrid=0|1", "ratio43=0|1", "cam43=0|1",
+ *                               "mode=HEX" (camTypeDetect).
  *                               What thread_osd has drawn and where the wings
  *                               are is written to FILE.out. */
 static bool emu_mock_silent;
@@ -1702,6 +1710,7 @@ void osd_inject_mock_fc(void) {
     if (ctl) {
         const char *v = emu_ctl_get("cam43=");
         if (v && atoi(v)) config[12] = 0xAA;
+        if ((v = emu_ctl_get("mode="))) config[1] = (uint8_t)strtol(v, NULL, 16);   // camTypeDetect: EE 540p90, 99 720p60
     }
     static uint8_t lq_counter;
     config[6] = lq_counter++;

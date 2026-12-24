@@ -347,6 +347,8 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         clock_gettime(CLOCK_MONOTONIC, &pb);
         {
             const double d = (pb.tv_sec - pa.tv_sec) * 1e3 + (pb.tv_nsec - pa.tv_nsec) / 1e6;
+            extern FILE *airy_emu_trace;
+            if (airy_emu_trace) fprintf(airy_emu_trace, "C %llu %.2f\n", (unsigned long long)perf_t0, d);
             perf_sum += d; perf_n++;
             if (d > perf_max) perf_max = d;
             if (!perf_report) perf_report = perf_t0;
