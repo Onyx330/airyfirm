@@ -252,8 +252,10 @@ static void canopy_yield_to_fc(int layer, const uint8_t *hide, const uint16_t *b
 }
 
 void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
+    /* Diagnostics V3 opened from the menu takes the Canopy's place until it is
+     * closed: it has the dial, so it must be the thing on screen. */
     const bool canopy = (airy_studio_canopy_active() ||
-        (g_setting.airy.profile==AIRY_PROFILE_CANOPY && g_setting.airy.canopy_hud)) && osd_visible;
+        (g_setting.airy.profile==AIRY_PROFILE_CANOPY && g_setting.airy.canopy_hud && !airy_studio_active())) && osd_visible;
     const bool enabled = (g_setting.airy.diag_enabled && osd_visible) || airy_studio_active() || canopy;
     airy_metrics_enable(enabled);
     if (!enabled) {
