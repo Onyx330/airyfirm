@@ -151,7 +151,80 @@ static void test_div_small(void) {
     assert(airy_canopy_div_small(5, 0) == 0);
 }
 
+/* What the goggle can show (airy_canopy_raster.h, AIRY_CANOPY_KEY): every pixel
+ * of a wing is untouched or opaque and clear of the key; no hole inside. */
+static void test_keyed_display(void) {
+    for (int ratio = 0; ratio < 2; ratio++) for (int side = 0; side < 2; side++) for (int step = 0; step <= 20; step++) {
+        const int w = ratio ? 1280 : 960, h = 720; const bool left = side == 0;
+        airy_canopy_surface_t s = {0};
+        airy_canopy_wing_region(w, h, left, 1.0f, &s.x, &s.y, &s.width, &s.height);
+        s.pixels = calloc((size_t)s.width * s.height, 4); assert(s.pixels);
+        airy_canopy_panel_t p; airy_canopy_panel_init(&p); p.visible = true;
+        p.figures[0] = (airy_canopy_figure_t){true, true, "4.18", "V", 0, false, false};
+        p.figures[1] = (airy_canopy_figure_t){true, true, "54.0", "A", 0, false, false};
+        p.tracks[0] = (airy_canopy_track_t){true, "CELL", step / 20.0f, 20, false, 0, 0, false, false};
+        p.tracks[1] = (airy_canopy_track_t){true, "SAG", 1 - step / 20.0f, 20, true, 0, 0, false, false};
+        p.shade = step % 3 == 0 ? 1.0f : step % 3 == 1 ? 0.5f : 0.13f;     /* the editor's opacity */
+        airy_canopy_draw_panel(&s, w, h, 1.0f, left, &p, &airy_canopy_theme_airy);
+        int drawn = 0;
+        for (int y = 0; y < s.height; y++) for (int x = 0; x < s.width; x++) {
+            const uint32_t v = s.pixels[(size_t)y * s.width + x];
+            if (!v) continue;
+            drawn++;
+            assert(v >> 24 == 0xFF);
+            int far = 0;
+            for (int k = 0; k <= 16; k += 8) { const int d = abs((int)((v >> k) & 0xFF) - (int)AIRY_CANOPY_KEY); if (d > far) far = d; }
+            assert(far > AIRY_CANOPY_KEY_CLEAR);
+        }
+        assert(drawn > 20000);
+        if (step % 3 == 0) for (int y = 0; y < s.height; y++) {            /* between a line's first and last ground pixel: no hole */
+            int a = -1, b = -1;
+            for (int x = 0; x < s.width; x++) { const uint32_t v = s.pixels[(size_t)y * s.width + x]; if (v && (v & 0xFF) < 60) { if (a < 0) a = x; b = x; } }
+            for (int x = a; a >= 0 && x < b; x++) assert(s.pixels[(size_t)y * s.width + x]);
+        }
+        free(s.pixels);
+    }
+    puts("keyed display: both wings opaque, clear of 0x7F7F7F, no holes PASS");
+}
+/* Small type keeps its strokes: against the same text drawn 8 times larger and
+ * averaged. One bilinear sample a pixel (as shipped before) misses by 40 and more. */
+static void test_small_text(void) {
+    static const char *const words[] = {"CELL", "SAG", "RC LQ", "VIDEO", "VTX 5658MHz", "540p90", "km/h"};
+    float worst = 0, sum = 0; int runs = 0;
+    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++) for (int size = 11; size <= 28; size++) for (int sub = 0; sub < 4; sub++) {
+        int w, h; uint8_t *flat = airy_canopy_font_rasterize(words[i], &w, &h); assert(flat);
+        const float k = (float)size / h, x = 3 + sub * 0.25f, y = 5 + sub * 0.37f;
+        const airy_canopy_quad_t q = {{{x, y}, {x + w * k, y + 1}, {x + w * k, y + h * k + 1}, {x, y + h * k}}};
+        airy_canopy_quad_t big = q;
+        for (int j = 0; j < 4; j++) { big.p[j].x *= 8; big.p[j].y *= 8; }
+        const int W = (int)(x + w * k) + 4, H = (int)(y + h * k) + 5;
+        airy_canopy_a8_t a, b;
+        assert(airy_canopy_warp_alpha(flat, w, h, &q, 0, 0, W, H, &a) && airy_canopy_warp_alpha(flat, w, h, &big, 0, 0, W * 8, H * 8, &b));
+        double se = 0, ink = 0; int n = 0;
+        for (int yy = 0; yy < H; yy++) for (int xx = 0; xx < W; xx++) {
+            float ref = 0;
+            for (int v = 0; v < 8; v++) for (int u = 0; u < 8; u++) {
+                const int bx = xx * 8 + u - b.x, by = yy * 8 + v - b.y;
+                if (bx >= 0 && by >= 0 && bx < b.width && by < b.height) ref += b.pixels[(size_t)by * b.width + bx] / 64.0f;
+            }
+            const int ax = xx - a.x, ay = yy - a.y;
+            const float got = ax >= 0 && ay >= 0 && ax < a.width && ay < a.height ? a.pixels[(size_t)ay * a.width + ax] : 0;
+            if (ref > 20 || got > 20) { se += (got - ref) * (got - ref); n++; }
+            ink += ref;
+        }
+        assert(ink > 0 && n);
+        const float rms = (float)sqrt(se / n);
+        if (rms > worst) worst = rms;
+        sum += rms; runs++;
+        airy_canopy_a8_free(&a); airy_canopy_a8_free(&b); free(flat);
+    }
+    printf("small text: error %.1f on average, %.1f at worst, of 255 against the averaged reference\n", sum / runs, worst); fflush(stdout);
+    assert(worst < 32);
+}
+
 int main(void) {
+    test_keyed_display();
+    test_small_text();
     test_div_small();
     test_projection_matches_upstream();
     test_mirror();

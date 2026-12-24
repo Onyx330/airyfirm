@@ -112,7 +112,11 @@ bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
     if (!quad_box(q, cx1, cy1, cx2, cy2, out)) return false;
     /* How many source pixels one screen pixel spans, at the larger end. */
     const float tall = fmaxf(side(q->p[0], q->p[3]), side(q->p[1], q->p[2]));
-    const int n = tall > 0 ? (int)(src_h / tall + 0.3f) : 1;
+    const float ratio = tall > 0 ? src_h / tall : 1;
+    /* Two by two samples a pixel, on a source averaged to about half a screen
+     * pixel: sharper than one sample on a source averaged to a whole one. */
+    const bool fine = ratio > 1.4f;
+    const int n = (int)(ratio / 2 + 0.3f);
     const float step = n > 1 && n <= 32 ? (float)n : 1.0f, full_w = src_w / step, full_h = src_h / step;
     uint8_t *small = NULL;
     if (n > 1 && n <= 32) {
@@ -122,7 +126,8 @@ bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
     }
 #define AT(X, Y) (((X) < 0 || (Y) < 0 || (X) >= src_w || (Y) >= src_h) ? 0.0f : (float)src[(size_t)(Y) * src_w + (X)])
     for (int y = 0; y < out->height; ++y) {
-        const double px = out->x + 0.5, py = out->y + y + 0.5;
+      for (int sub = 0; sub < (fine ? 4 : 1); sub++) {
+        const double px = out->x + (fine ? (sub & 1 ? 0.75 : 0.25) : 0.5), py = out->y + y + (fine ? (sub & 2 ? 0.75 : 0.25) : 0.5);
         double nx = m[0] * px + m[1] * py + m[2], ny = m[3] * px + m[4] * py + m[5];
         double den = m[6] * px + m[7] * py + m[8];
         for (int x = 0; x < out->width; ++x, nx += m[0], ny += m[3], den += m[6]) {
@@ -135,8 +140,11 @@ bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
             const float fx = sx - ix, fy = sy - iy;
             const float a = (AT(ix, iy) * (1 - fx) + AT(ix + 1, iy) * fx) * (1 - fy) +
                             (AT(ix, iy + 1) * (1 - fx) + AT(ix + 1, iy + 1) * fx) * fy;
-            out->pixels[(size_t)y * out->width + x] = (uint8_t)lroundf(a);
+            uint8_t *o = &out->pixels[(size_t)y * out->width + x];
+            if (!fine) *o = (uint8_t)lroundf(a);
+            else *o = (uint8_t)(*o + ((int)a + (sub & 1) * 2 + (sub >> 1)) / 4);   /* 0..255: four quarters, dithered down */
         }
+      }
     }
 #undef AT
     free(small);
