@@ -1077,7 +1077,11 @@ void Display_Osd(bool enable) {
 uint8_t Display_Osd_Readback(void) {
     uint8_t value;
 
-    pthread_mutex_lock(&hardware_mutex);
+    // Only for a log line, and called with dvr_mutex held. HDZERO_detect takes
+    // hardware_mutex first and dvr_mutex second: waiting here deadlocked the
+    // goggle when a recording started while the camera mode changed.
+    if (pthread_mutex_trylock(&hardware_mutex) != 0)
+        return 0xFF; // busy
     value = I2C_Read(ADDR_FPGA, 0x84);
     pthread_mutex_unlock(&hardware_mutex);
     return value;
