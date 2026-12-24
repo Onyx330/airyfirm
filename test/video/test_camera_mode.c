@@ -17,6 +17,10 @@ static bool late_retime;
 setting_t g_setting;
 source_info_t g_source_info;
 progress_bar_t progress_bar;
+void progress_bar_begin(int step) { (void)step; }
+void progress_bar_end(void) {}
+void progress_bar_lock(void) {}
+void progress_bar_unlock(void) {}
 int valid_channel_tb[10], user_select_index;
 
 static void publish(uint8_t mode, uint8_t ratio) {
