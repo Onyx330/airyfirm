@@ -24,7 +24,7 @@
 #include "util/sdcard.h"
 #include "util/system.h"
 
-bool dvr_is_recording = false;
+atomic_bool dvr_is_recording = false; // written under dvr_mutex, read by the UI
 bool record_pending = false;
 
 static time_t dvr_recording_start = 0;

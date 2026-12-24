@@ -4,6 +4,7 @@
 extern "C" {
 #endif
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -15,7 +16,7 @@ typedef enum {
     DVR_START,
 } osd_dvr_cmd_t;
 
-extern bool dvr_is_recording;
+extern atomic_bool dvr_is_recording;
 extern bool record_pending;
 
 void dvr_update_status();
