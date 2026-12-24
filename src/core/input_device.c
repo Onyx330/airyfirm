@@ -55,6 +55,7 @@
 #include "ui/ui_main_menu.h"
 #include "ui/ui_osd_element_pos.h"
 #include "ui/ui_porting.h"
+#include "ui/airy_canopy_splash.h"
 #include "ui/airy_diag_studio.h"
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -696,7 +697,7 @@ void btn_click(void) // short press enter key
         pthread_mutex_lock(&lvgl_mutex);
         if (tune_state == 2) {
             tune_channel_confirm();
-        } else {
+        } else if (!airy_canopy_splash_dismiss()) { // over the boot screen Enter only clears it
             run_button_callback(btn_click_callback);
         }
         pthread_mutex_unlock(&lvgl_mutex);
@@ -800,6 +801,7 @@ void rbtn_click(right_button_t click_type) {
                 pb_key(RIGHT_KEY_PRESS);
             break;
         case APP_STATE_VIDEO:
+            airy_canopy_splash_dismiss();
             if (click_type == RIGHT_CLICK) {
                 run_button_callback(rbtn_click_callback);
             } else if (click_type == RIGHT_LONG_PRESS) {
@@ -852,6 +854,7 @@ void roller_up(void) {
     } else if ((g_app_state == APP_STATE_SUBMENU_ITEM_FOCUSED)) {
         submenu_roller_no_selection_change(DIAL_KEY_UP);
     } else if (g_app_state == APP_STATE_VIDEO) {
+        airy_canopy_splash_dismiss(); // the channel tag is under it
         (*roller_callback)(DIAL_KEY_UP);
     } else if (g_app_state == APP_STATE_IMS) {
         ims_key(DIAL_KEY_UP);
@@ -887,6 +890,7 @@ void roller_down(void) {
     } else if ((g_app_state == APP_STATE_SUBMENU_ITEM_FOCUSED)) {
         submenu_roller_no_selection_change(DIAL_KEY_DOWN);
     } else if (g_app_state == APP_STATE_VIDEO) {
+        airy_canopy_splash_dismiss(); // the channel tag is under it
         (*roller_callback)(DIAL_KEY_DOWN);
     } else if (g_app_state == APP_STATE_IMS) {
         ims_key(DIAL_KEY_DOWN);

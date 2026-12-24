@@ -14,6 +14,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "airy_fc_label.h"
 
 /* A letter (either font page: Betaflight may select page 1 for a severity)
  * or the visual beeper's '*'. Lower-case codes are symbols in its font. */
@@ -22,6 +23,9 @@ bool airy_fc_is_text(uint16_t cell);
 /* hide[r * cols + c] = 1 where the cell may be blanked. Blank cells are 1
  * too, so a number growing into one does not flash; see below for letters. */
 void airy_fc_mask_build(const uint16_t *cells, int rows, int cols, uint8_t *hide);
+/* The same, and the craft / pilot name elements that names has proven
+ * (airy_fc_label.h) are blanked too. names may be NULL. */
+void airy_fc_mask_build_named(const uint16_t *cells, int rows, int cols, const airy_fc_labels_t *names, uint8_t *hide);
 
 /* Whether to blank a cell that now holds 'cell' where the mask was built for
  * 'built_for': a letter the mask has not seen there is always drawn, so a new

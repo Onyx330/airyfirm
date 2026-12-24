@@ -18,6 +18,7 @@
 #include "core/airy_canopy_bind.h"
 #include "core/airy_canopy_layout.h"
 #include "core/airy_fc_mask.h"
+#include <minIni.h>
 #include "core/airy_fc_osd.h"
 #include "ui/airy_canopy_view.h"
 #include "ui/airy_diag_studio.h"
@@ -38,76 +39,13 @@
 _Static_assert(NCT_TEMP_READ_ERROR == AIRY_DIAG_SENSOR_READ_ERROR,
                "airy_diag must recognise the NCT75 read-error result");
 
-typedef struct {
-    lv_obj_t *label;
-    int w, h;
-} diag_layer_t;
-
-static diag_layer_t layers[2];
 static uint32_t last_refresh_ms;
 static uint32_t sample_count;
 static bool dirty = true;
-static uint32_t applied_border[2] = {0xFFFFFFFFu, 0xFFFFFFFFu};
-static bool have_pos[2];
-static int pos_x[2], pos_y[2];
-static airy_diag_state_t placement_state = AIRY_DIAG_STATE_NORMAL;
-static uint32_t fallback_count; /* placement fallbacks entered (gdb/tests) */
-
-#define AIRY_DIAG_FALLBACK_BORDER 0xFFB000u /* amber */
-
-static const char *state_name(airy_diag_state_t s) {
-    switch (s) {
-    case AIRY_DIAG_STATE_NORMAL: return "normal";
-    case AIRY_DIAG_STATE_MOVED: return "moved off FC OSD";
-    case AIRY_DIAG_STATE_REDUCED: return "reduced detail to fit";
-    case AIRY_DIAG_STATE_YIELDED: return "hidden, FC OSD has priority";
-    default: return "?";
-    }
-}
-
-/* Size the label would take for text, without touching the label. */
-static void measure_label(lv_obj_t *label, const char *text, int *w, int *h) {
-    lv_point_t sz;
-    lv_txt_get_size(&sz, text, lv_obj_get_style_text_font(label, LV_PART_MAIN),
-                    lv_obj_get_style_text_letter_space(label, LV_PART_MAIN),
-                    lv_obj_get_style_text_line_space(label, LV_PART_MAIN),
-                    LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    *w = sz.x + lv_obj_get_style_pad_left(label, LV_PART_MAIN) +
-         lv_obj_get_style_pad_right(label, LV_PART_MAIN);
-    *h = sz.y + lv_obj_get_style_pad_top(label, LV_PART_MAIN) +
-         lv_obj_get_style_pad_bottom(label, LV_PART_MAIN);
-}
-
-static void style_label(lv_obj_t *label, bool fhd) {
-    lv_obj_set_style_text_font(label, fhd ? &lv_font_montserrat_24 : &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(label, lv_color_white(), 0);
-    lv_obj_set_style_bg_color(label, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(label, LV_OPA_50, 0);
-    lv_obj_set_style_pad_all(label, fhd ? 9 : 6, 0);
-    lv_obj_set_style_border_side(label, LV_BORDER_SIDE_LEFT, 0);
-    lv_obj_set_style_border_width(label, 3, 0);
-    lv_obj_set_style_radius(label, 0, 0);
-    lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_clear_flag(label, LV_OBJ_FLAG_CLICK_FOCUSABLE);
-    lv_obj_clear_flag(label, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
-}
-
 void airy_diag_overlay_init(lv_obj_t *layer_hd, int hd_w, int hd_h,
                             lv_obj_t *layer_fhd, int fhd_w, int fhd_h) {
     airy_studio_init(layer_hd,layer_fhd);
     airy_canopy_view_init(layer_hd, hd_w, hd_h, layer_fhd, fhd_w, fhd_h);
-    lv_obj_t *parents[2] = {layer_hd, layer_fhd};
-    int ws[2] = {hd_w, fhd_w}, hs[2] = {hd_h, fhd_h};
-    for (int i = 0; i < 2; i++) {
-        layers[i].w = ws[i];
-        layers[i].h = hs[i];
-        layers[i].label = parents[i] ? lv_label_create(parents[i]) : NULL;
-        if (layers[i].label) {
-            lv_label_set_text(layers[i].label, "");
-            style_label(layers[i].label, i == 1);
-        }
-    }
     dirty = true;
 }
 
@@ -115,18 +53,12 @@ void airy_diag_overlay_hide(void) {
     airy_studio_hide();
     airy_canopy_view_hide();
     osd_fc_set_mask(NULL, NULL);   /* Betaflight's OSD is back whenever the Canopy is off */
-    for (int i = 0; i < 2; i++) {
-        have_pos[i] = false;
-        if (layers[i].label && !lv_obj_has_flag(layers[i].label, LV_OBJ_FLAG_HIDDEN))
-            lv_obj_add_flag(layers[i].label, LV_OBJ_FLAG_HIDDEN);
-    }
 }
 
 void airy_diag_overlay_invalidate(void) {
     dirty = true;
     last_refresh_ms = 0;
-    /* A new corner or detail level: search again from the user's corner. */
-    have_pos[0] = have_pos[1] = false;
+    airy_studio_replace(); /* a new corner or detail level: search again from there */
 }
 
 uint32_t airy_diag_overlay_sample_count(void) {
@@ -258,7 +190,7 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         (g_setting.airy.profile==AIRY_PROFILE_CANOPY && g_setting.airy.canopy_hud && !airy_studio_active())) && osd_visible;
     const bool enabled = (g_setting.airy.diag_enabled && osd_visible) || airy_studio_active() || canopy;
     airy_metrics_enable(enabled);
-    airy_metrics_video_enable(airy_studio_active() && !airy_studio_canopy_active());
+    airy_metrics_video_enable((airy_studio_active() || g_setting.airy.diag_enabled) && !airy_studio_canopy_active());
     if (!enabled) {
         airy_diag_overlay_hide();
         last_refresh_ms = 0;
@@ -270,13 +202,6 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
     if (!airy_diag_due(true, lv_tick_get(), &last_refresh_ms) && !dirty)
         return;
     dirty = false;
-
-    diag_layer_t *layer = &layers[is_fhd ? 1 : 0];
-    diag_layer_t *other = &layers[is_fhd ? 0 : 1];
-    if (!layer->label)
-        return;
-    if (other->label && !lv_obj_has_flag(other->label, LV_OBJ_FLAG_HIDDEN))
-        lv_obj_add_flag(other->label, LV_OBJ_FLAG_HIDDEN);
 
     airy_diag_snapshot_t snap;
     take_snapshot(&snap);
@@ -291,8 +216,7 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
 #endif
     if(canopy) {
         const int i = is_fhd ? 1 : 0;
-        if(layer->label) lv_obj_add_flag(layer->label,LV_OBJ_FLAG_HIDDEN);
-        if(!airy_studio_active()) airy_studio_hide();
+        if(!airy_studio_active() && !g_setting.airy.diag_enabled) airy_studio_hide();
         static airy_metrics_t m;
         airy_metrics_snapshot(&m);
         /* Phase 3: the FC's telemetry, read from its own OSD glyphs. The
@@ -333,8 +257,25 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         bool mask = !studio && !g_setting.airy.canopy_hybrid && snap.source == AIRY_SRC_HDZERO &&
                     fc.status == 0 && !fc.still && !fc.fc_screen &&
                     airy_canopy_view_wing(i, true, &wx, &wy, &ww, &wh, &wpx);
-        if (mask) airy_fc_mask_build(&grid[0][0], HD_VMAX, HD_HMAX, &hide[0][0]);
-        if (studio) airy_studio_update(&snap,i);
+        /* Which texts are names, not messages; what a flight proved is kept. */
+        static airy_fc_labels_t names;
+        static bool names_loaded;
+        char kept[512];
+        if (!names_loaded) {
+            names_loaded = true;
+            if (ini_gets(AIRY_INI_SECTION, "fc_names", "", kept, sizeof(kept), SETTING_INI) > 0) airy_fc_labels_load(&names, kept);
+        }
+        if (fc.status != 0) airy_fc_labels_lost(&names);
+        else if (!fc.fc_screen)
+            airy_fc_labels_update(&names, &grid[0][0], HD_VMAX, HD_HMAX, fc.disarmed, fc.fly_s.have ? fc.fly_s.value : -1, now);
+        if (names.dirty) {
+            names.dirty = false;
+            airy_fc_labels_save(&names, kept, sizeof(kept));
+            ini_puts(AIRY_INI_SECTION, "fc_names", kept, SETTING_INI);
+            LOGI("AIRY Canopy: a Betaflight name element was recognised");
+        }
+        if (mask) airy_fc_mask_build_named(&grid[0][0], HD_VMAX, HD_HMAX, &names, &hide[0][0]);
+        if (studio) airy_studio_update(&snap,i,NULL,NULL);
         else {
             canopy_yield_to_fc(i, mask ? &hide[0][0] : NULL, &grid[0][0]);
             /* A message under the left wing hides the wing: the telemetry
@@ -344,6 +285,10 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
                 canopy_yield_to_fc(i, NULL, NULL);
             }
         }
+        /* Live Diagnostics beside the Canopy: clear of what stays on screen of
+         * Betaflight's OSD, not of the telemetry blanked under the mask. */
+        if (!studio && g_setting.airy.diag_enabled)
+            airy_studio_update(&snap, i, mask ? &hide[0][0] : NULL, mask ? &grid[0][0] : NULL);
         /* Published once, decided: thread_osd never sees a step in between. */
         osd_fc_set_mask(mask ? &hide[0][0] : NULL, mask ? &grid[0][0] : NULL);
 #ifdef EMULATOR_BUILD
@@ -368,86 +313,8 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
     }
     airy_canopy_view_hide();
     osd_fc_set_mask(NULL, NULL);
-    if(g_setting.airy.diag_v3 || airy_studio_active()) {
-        if(!lv_obj_has_flag(layer->label,LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(layer->label,LV_OBJ_FLAG_HIDDEN);
-        airy_studio_update(&snap,is_fhd?1:0);
-        return;
-    }
-
-    /* AIRYFIRM V0.6.1 (AF-04): keep the panel off the FC OSD glyphs. */
-    static uint16_t cells[HD_VMAX * HD_HMAX];
-    airy_fc_grid_t grid;
-    osd_fc_grid_snapshot(is_fhd ? 1 : 0, cells, &grid.rows, &grid.cols,
-                         &grid.cell_w, &grid.cell_h, &grid.off_x, &grid.off_y);
-    grid.cells = cells;
-
-    const int li = is_fhd ? 1 : 0;
-    const bool is_43 = g_setting.osd.embedded_mode == EMBEDDED_4x3;
-    const airy_diag_level_t wanted = g_setting.airy.diag_level;
-    airy_diag_level_t lvl = wanted;
-    airy_place_t place;
-    char text[512];
-    int x = 0, y = 0;
-    /* Fallback 1: move to the nearest free spot. Fallback 2: fewer lines.
-     * Fallback 3: yield to the FC OSD (hidden) until space frees up. The
-     * stored settings are never changed, so every fallback reverts on its
-     * own as soon as the user's corner is free again. */
-    for (;;) {
-        int w, h;
-        airy_diag_format(&snap, lvl, text, sizeof(text));
-        measure_label(layer->label, text, &w, &h);
-        place = airy_diag_place(g_setting.airy.diag_pos, layer->w, layer->h, is_43, w, h, &grid,
-                                have_pos[li], pos_x[li], pos_y[li], &x, &y);
-        if (place != AIRY_PLACE_NONE || lvl == AIRY_DIAG_COMPACT)
-            break;
-        lvl = (airy_diag_level_t)(lvl - 1);
-    }
-
-    airy_diag_state_t state;
-    if (place == AIRY_PLACE_NONE)
-        state = AIRY_DIAG_STATE_YIELDED;
-    else if (lvl != wanted)
-        state = AIRY_DIAG_STATE_REDUCED;
-    else if (place == AIRY_PLACE_MOVED)
-        state = AIRY_DIAG_STATE_MOVED;
-    else
-        state = AIRY_DIAG_STATE_NORMAL;
-    if (state != placement_state) {
-        LOGI("AIRY diagnostics placement: %s (level %d of %d)", state_name(state), (int)lvl, (int)wanted);
-        placement_state = state;
-        if (state != AIRY_DIAG_STATE_NORMAL)
-            fallback_count++;
-    }
-
-    if (state == AIRY_DIAG_STATE_YIELDED) {
-        have_pos[li] = false;
-        if (!lv_obj_has_flag(layer->label, LV_OBJ_FLAG_HIDDEN))
-            lv_obj_add_flag(layer->label, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-
-    /* Only touch LVGL when the text actually changed. */
-    if (strcmp(lv_label_get_text(layer->label), text) != 0)
-        lv_label_set_text(layer->label, text);
-
-    /* Theme accent normally; amber while a fallback is active, so a moved
-     * or shortened panel is recognisable as such. */
-    const uint32_t border = state == AIRY_DIAG_STATE_NORMAL ? airy_theme_hex(AIRY_ROLE_ACCENT)
-                                                             : AIRY_DIAG_FALLBACK_BORDER;
-    if (border != applied_border[li]) {
-        lv_obj_set_style_border_color(layer->label, lv_color_hex(border), 0);
-        applied_border[li] = border;
-    }
-
-    if (!have_pos[li] || pos_x[li] != x || pos_y[li] != y)
-        lv_obj_set_pos(layer->label, x, y);
-    have_pos[li] = true;
-    pos_x[li] = x;
-    pos_y[li] = y;
-    if (lv_obj_has_flag(layer->label, LV_OBJ_FLAG_HIDDEN))
-        lv_obj_clear_flag(layer->label, LV_OBJ_FLAG_HIDDEN);
-}
-
-airy_diag_state_t airy_diag_overlay_state(void) {
-    return placement_state;
+    /* Live Diagnostics is Diagnostics V3, always. The V2 label that used to be
+     * drawn here until a V3 layout had been saved (the hidden diag_v3 key) is
+     * gone: on the goggle "Live Diagnostics: On" only ever showed V2. */
+    airy_studio_update(&snap, is_fhd ? 1 : 0, NULL, NULL);
 }

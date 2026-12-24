@@ -8,6 +8,7 @@
 #include <log/log.h>
 #include "core/airy_canopy_hud.h"
 #include "core/app_state.h"
+#include "core/osd.h"
 #include "core/settings.h"
 #include "driver/dm5680.h"
 #include "platform/paths.h"
@@ -16,7 +17,13 @@
 static lv_obj_t *veil,*title,*loader,*bar;
 static uint32_t *title_pixels;
 static bool finished,transitioning;
-static uint32_t shown_at;
+/* How long the boot screen has really been on screen: a turn of the UI loop
+ * counts for at most TURN_MS, because while a source switch holds the loop for
+ * seconds the panel is off or shows an old frame. By the clock alone the screen
+ * could be over before its first frame was seen. */
+#define SEEN_MS 1500
+#define TURN_MS 60
+static uint32_t seen_ms,last_turn;
 static unsigned choice;
 
 static bool video_ready(void) {
@@ -25,6 +32,9 @@ static bool video_ready(void) {
     if(g_source_info.source!=SOURCE_HDZERO) return true;
 #ifdef EMULATOR_BUILD
     if(getenv("AIRY_CANOPY_TEST_NO_SIGNAL")) return false;
+    /* The signal comes this many ms after the boot screen could first be up. */
+    const char *at=getenv("AIRY_CANOPY_TEST_SIGNAL_MS");
+    if(at) { static uint32_t t0; if(!t0) t0=lv_tick_get()|1u; if(lv_tick_elaps(t0)<(uint32_t)atoi(at)) return false; }
 #endif
     return rx_status[0].rx_valid || rx_status[1].rx_valid;
 }
@@ -143,9 +153,20 @@ static void create_splash(void) {
     lv_anim_set_values(&anim,0,w>=1920?180:120);
     lv_anim_set_time(&anim,1100); lv_anim_set_repeat_count(&anim,LV_ANIM_REPEAT_INFINITE);
     lv_anim_set_playback_time(&anim,1100); lv_anim_start(&anim);
-    shown_at=lv_tick_get();
+    last_turn=lv_tick_get();
 }
 
+static void drop(void) {
+    if(!veil) return;
+    lv_anim_del(bar,NULL); lv_anim_del(veil,NULL);
+    lv_obj_del(veil); free_title(); lv_img_cache_set_size(0);
+    veil=NULL; transitioning=false;
+}
+bool airy_canopy_splash_dismiss(void) {
+    if(!veil) return false;
+    drop(); finished=true;
+    return true;
+}
 void airy_canopy_splash_update(void) {
     if(finished || g_setting.airy.profile!=AIRY_PROFILE_CANOPY || !g_setting.airy.canopy_boot) return;
     if(!veil) {
@@ -153,11 +174,16 @@ void airy_canopy_splash_update(void) {
         return;
     }
     if(g_app_state!=APP_STATE_VIDEO) {
-        lv_anim_del(bar,NULL);
-        lv_obj_del(veil); free_title(); lv_img_cache_set_size(0); veil=NULL; finished=true; return;
+        /* Left before it was really seen (the source selection at power-on goes
+         * in and out of the video view): it is still due at the next entry. */
+        drop(); finished=seen_ms>=SEEN_MS; return;
     }
-    if(!transitioning && lv_tick_elaps(shown_at)>600 &&
-       video_ready()) {
+    const uint32_t turn=lv_tick_elaps(last_turn);
+    last_turn=lv_tick_get();
+    seen_ms+=turn>TURN_MS?TURN_MS:turn;
+    /* A flat battery or an overheating goggle does not wait for the signal. */
+    if(seen_ms>=SEEN_MS && osd_goggle_warning_on()) { drop(); finished=true; return; }
+    if(!transitioning && seen_ms>=SEEN_MS && video_ready()) {
         transitioning=true;
         lv_anim_del(bar,NULL);
         lv_anim_t anim; lv_anim_init(&anim);

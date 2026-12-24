@@ -129,6 +129,7 @@ void osd_emu_mock_stream(void); // emulator: the mock FC keeps streaming
 void osd_hdzero_update(void);
 void osd_rec_update(bool enable);
 void osd_show(bool show);
+bool osd_goggle_warning_on(void); /* battery low or overheating is on screen */
 void osd_update_element_positions();
 char *channel2str(uint8_t is_hdzero, uint8_t is_lowband, uint8_t channel);
 // Returns a channel label tagged with the protocol that produced it, e.g.

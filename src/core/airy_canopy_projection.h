@@ -22,8 +22,8 @@ typedef struct { airy_canopy_point_t p[4]; } airy_canopy_quad_t; /* TL TR BR BL 
 #define AIRY_CANOPY_TEXT_BIG     0.185f
 #define AIRY_CANOPY_TEXT_UNIT    0.082f
 #define AIRY_CANOPY_TEXT_SMALL   0.055f
-#define AIRY_CANOPY_TEXT_ROW     0.058f
-#define AIRY_CANOPY_TEXT_LABEL   0.040f
+#define AIRY_CANOPY_TEXT_ROW     0.061f   /* upstream 0.058 */
+#define AIRY_CANOPY_TEXT_LABEL   0.050f   /* upstream 0.040: 7 px capitals at 720 lines */
 #define AIRY_CANOPY_TEXT_STATE   0.125f
 #define AIRY_CANOPY_FONT_PIXELS  40
 #define AIRY_CANOPY_CELL_HEIGHT  64

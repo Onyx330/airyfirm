@@ -179,7 +179,68 @@ static void test_ratio(void) {
     assert(airy_canopy_layout_43(false, true, true));          /* 16:9 chosen, 4:3 picture: never in the bars */
 }
 
+/* --- craft / pilot names (airy_fc_label.h) ------------------------------- */
+static airy_fc_labels_t names;
+/* One screen every 250 ms for ms: text at row 6, optionally a warning at row 10. */
+static uint64_t fly(uint64_t now, unsigned ms, const char *text, const char *warn, bool armed, bool blink, float *timer) {
+    for (unsigned t = 0; t < ms; t += 250, now += 250) {
+        flight();
+        if (!blink || (t / 500) % 2) put(6, 18, text);
+        if (warn) put(10, 20, warn);
+        if (armed) *timer += 0.25f; else put(12, 21, "DISARMED");
+        airy_fc_labels_update(&names, &grid[0][0], ROWS, COLS, !armed, (float)(int)*timer, now);
+    }
+    airy_fc_mask_build_named(&grid[0][0], ROWS, COLS, &names, &hide[0][0]);
+    return now;
+}
+static void test_names(void) {
+    float timer = 0; uint64_t now = 1000;
+    memset(&names, 0, sizeof(names));
+    /* Betaflight's own placeholders: names from the first frame. */
+    fly(now, 250, "CRAFT_NAME", NULL, false, false, &timer); assert(!shown(6, 18, "CRAFT_NAME"));
+    fly(now, 250, "PILOT_NAME", NULL, false, false, &timer); assert(!shown(6, 18, "PILOT_NAME"));
+    fly(now, 250, "CRAFT_NAME X", NULL, false, false, &timer); assert(shown(6, 18, "CRAFT_NAME X"));
+    /* A set name: on screen on the bench however long, blanked once it has stood through arming. */
+    memset(&names, 0, sizeof(names)); now = 1000;
+    now = fly(now, 120000, "MY QUAD 5", NULL, false, false, &timer); assert(shown(6, 18, "MY QUAD 5") && !names.dirty);
+    now = fly(now, 3000, "MY QUAD 5", NULL, true, false, &timer); assert(!shown(6, 18, "MY QUAD 5") && names.dirty);
+    /* The next flight knows it at once; another text there is shown at once. */
+    char kept[512]; airy_fc_labels_save(&names, kept, sizeof(kept));
+    memset(&names, 0, sizeof(names)); assert(airy_fc_labels_load(&names, kept)); now = 1000; timer = 0;
+    now = fly(now, 500, "MY QUAD 5", NULL, false, false, &timer); assert(!shown(6, 18, "MY QUAD 5"));
+    now = fly(now, 250, "MY QUAD 6", NULL, false, false, &timer); assert(shown(6, 18, "MY QUAD 6"));
+    /* Beside a warning elsewhere it is another element: proven on the bench. */
+    memset(&names, 0, sizeof(names)); now = 1000;
+    now = fly(now, 11000, "WHOOP", "THROTTLE", false, false, &timer); assert(!shown(6, 18, "WHOOP") && shown(10, 20, "THROTTLE"));
+    /* An unknown message: blinking, or appearing later, is never a name - not even through arming. */
+    memset(&names, 0, sizeof(names)); now = 1000;
+    now = fly(now, 30000, "SOMETHING NEW", NULL, false, true, &timer); now = fly(now, 30000, "SOMETHING NEW", NULL, true, true, &timer);
+    put(6, 18, "SOMETHING NEW"); airy_fc_mask_build_named(&grid[0][0], ROWS, COLS, &names, &hide[0][0]); assert(shown(6, 18, "SOMETHING NEW"));
+    memset(&names, 0, sizeof(names)); now = 1000;
+    now = fly(now, 8000, "-", NULL, false, false, &timer); now = fly(now, 30000, "PROP DAMAGE", NULL, false, false, &timer);
+    now = fly(now, 30000, "PROP DAMAGE", NULL, true, false, &timer); assert(shown(6, 18, "PROP DAMAGE"));
+    /* Nothing Betaflight warns with can become a name, with all the evidence there is. */
+    for (size_t k = 0; k < sizeof(kWarnings) / sizeof(kWarnings[0]); k++) {
+        const char *w = kWarnings[k];
+        if (!strcmp(w, "SOMETHING NEW 42") || !strcmp(w, "XY")) continue;   /* made-up texts of the older test */
+        memset(&names, 0, sizeof(names)); now = 1000;
+        now = fly(now, 15000, w, "FAIL SAFE", false, false, &timer); now = fly(now, 15000, w, "RXLOSS", true, false, &timer);
+        for (int i = 0; i < AIRY_FC_LABELS; i++) assert(!names.item[i].proven);
+        assert(!names.dirty);
+    }
+    /* A damaged or hostile setting: refused, and it can never name a warning. */
+    static const char *const bad[] = {"6,18", "6,18,4", "6,18,41", "99,1,4142", "6,18,4142", "6,18,0102;", "x", ";", "-1,2,4142;",
+        "6,18,4641494C2053414645;" /* FAIL SAFE */, "6,18,414141414141414141414141414141414141414141414141414141414141;"};
+    for (size_t k = 0; k < sizeof(bad) / sizeof(bad[0]); k++) {
+        memset(&names, 0, sizeof(names)); 
+        if (airy_fc_labels_load(&names, bad[k])) { printf("accepted: %s\n", bad[k]); assert(strcmp(bad[k], "99,1,4142") && 0); }
+        assert(!names.learned[0].len);
+    }
+    puts("names: craft and pilot names blanked, no warning ever PASS");
+}
+
 int main(void) {
+    test_names();
     test_telemetry_is_blanked();
     test_every_message_stays();
     test_any_word_anywhere();

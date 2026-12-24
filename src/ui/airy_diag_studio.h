@@ -12,5 +12,7 @@ const airy_canopy_layout_t *airy_studio_canopy_layout(bool ratio43);
 bool airy_studio_active(void);
 /* Called before normal input routing; obtains lvgl_mutex itself. */
 bool airy_studio_input(int key);
-void airy_studio_update(const airy_diag_snapshot_t *s,int fhd);
+/* hide/built_for: Betaflight cells blanked by the Canopy (airy_fc_mask.h), or NULL. */
+void airy_studio_update(const airy_diag_snapshot_t *s,int fhd,const uint8_t *hide,const uint16_t *built_for);
+void airy_studio_replace(void); /* corner or detail changed: place the live panel again */
 void airy_studio_hide(void);

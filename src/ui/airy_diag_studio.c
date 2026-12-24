@@ -3,6 +3,7 @@
 #include "core/airy_layout.h"
 #include "core/airy_canopy_layout.h"
 #include "core/airy_v3_format.h"
+#include "core/airy_fc_mask.h"
 #include "core/airy_diag_overlay.h"
 #include "core/settings.h"
 #include "core/app_state.h"
@@ -29,6 +30,9 @@ static airy_layout_t saved[3][2],draft;
 static airy_canopy_layout_t canopy_saved[2],canopy_draft;
 static bool active,editing,adjusting,full,multi,collapsed,canopy_mode;
 static int level,ratio,tab,page,field,selected,window=10,step=4;
+static int live_tab;          /* the tab the live (read-only) panel shows: the last one opened */
+static bool live_placed[2];
+static int live_x[2],live_y[2];
 static const char *message="";
 static const char *const fields[]={"Widget","Visible","X","Y","Width","Text size","Opacity","Theme","Background","Align","Move group X","Move group Y","Step","Mode","Reset layout","Save","Cancel"};
 #define NFIELDS ((int)(sizeof(fields)/sizeof(fields[0])))
@@ -65,7 +69,7 @@ static lv_point_t text_size(lv_obj_t *o,int max) {
  * picture, or of the 16:9 screen. Sizes are for 1280x720, x1.5 on 1080p. */
 #define PANEL_TOP 72
 #define PANEL_PAD 6
-static void panel_fit(studio_layer_t *v,int fhd,int key,bool narrow,bool large,int chart_h) {
+static void panel_size(studio_layer_t *v,int fhd,int key,bool large,int chart_h,int *out_w,int *out_h) {
     const int k=fhd?3:2, gap=4*k/2, edge=PANEL_PAD*k/2+1, max=(large?700:470)*k/2;
     if(v->key!=key) { v->key=key; v->w=v->h=0; }
     set_font(v->title,font(0,fhd)); set_font(v->help,font(0,fhd)); set_font(v->body,font(large?1:0,fhd));
@@ -81,26 +85,37 @@ static void panel_fit(studio_layer_t *v,int fhd,int key,bool narrow,bool large,i
     if(b.y) { place(v->body,0,y,v->w,-1); y+=v->h+gap; }
     if(chart_h) { place(v->chart,0,y,v->w,chart_h*k/2); y+=chart_h*k/2+gap; }
     show(v->body,b.y>0); show(v->chart,chart_h>0);
-    place(v->help,0,y,v->w,-1); y+=h.y;
-    const int width=v->w+2*edge;
-    place(v->panel,(narrow?1112:1264)*k/2-width,PANEL_TOP*k/2,width,y+2*edge);
+    show(v->help,h.y>0);
+    if(h.y) { place(v->help,0,y,v->w,-1); y+=h.y; } else y-=gap;
+    *out_w=v->w+2*edge; *out_h=y+2*edge;
+}
+static void panel_at(studio_layer_t *v,int key,int x,int y,int w,int h) {
+    place(v->panel,x,y,w,h);
     show(v->panel,true);
 #ifdef EMULATOR_BUILD
-    static int seen[3]; /* tests read where the panel went, and how often it moved */
-    if(seen[0]!=key || seen[1]!=width || seen[2]!=y) {
-        LOGI("AIRY V3 panel key=%d x=%d y=%d w=%d h=%d",key,(narrow?1112:1264)*k/2-width,PANEL_TOP*k/2,width,y+2*edge);
-        seen[0]=key; seen[1]=width; seen[2]=y;
+    static int seen[5]; /* tests read where the panel went, and how often it moved */
+    const int is[5]={key,x,y,w,h};
+    if(memcmp(seen,is,sizeof(seen))) {
+        LOGI("AIRY V3 panel key=%d x=%d y=%d w=%d h=%d title='%s'",key,x,y,w,h,lv_label_get_text(v->title));
+        memcpy(seen,is,sizeof(seen));
     }
 #endif
+    (void)key;
+}
+static void panel_fit(studio_layer_t *v,int fhd,int key,bool narrow,bool large,int chart_h) {
+    const int k=fhd?3:2; int w,h;
+    panel_size(v,fhd,key,large,chart_h,&w,&h);
+    panel_at(v,key,(narrow?1112:1264)*k/2-w,PANEL_TOP*k/2,w,h);
 }
 /* The Canopy's editor lays the same objects out by itself. */
 static void panel_reset(void) {
     for(int i=0;i<2;i++) if(layers[i].panel) {
         layers[i].key=-1;
         set_font(layers[i].body,font(0,i));
-        show(layers[i].body,true);
+        show(layers[i].body,true); show(layers[i].help,true);
     }
 }
+void airy_studio_replace(void) { live_placed[0]=live_placed[1]=false; }
 void airy_studio_init(lv_obj_t *hd,lv_obj_t *fhd) {
     for(int l=0;l<3;l++) for(int r=0;r<2;r++) airy_layout_load(&saved[l][r],l,r,SETTING_INI);
     for(int r=0;r<2;r++) airy_canopy_layout_load(&canopy_saved[r],r,SETTING_INI);
@@ -116,8 +131,11 @@ void airy_studio_init(lv_obj_t *hd,lv_obj_t *fhd) {
             lv_obj_add_flag(v->widget[j],LV_OBJ_FLAG_HIDDEN);
         }
         v->panel=lv_obj_create(parent[i]);
-        lv_obj_set_style_bg_color(v->panel,lv_color_black(),0);
-        lv_obj_set_style_bg_opa(v->panel,LV_OPA_70,0);
+        /* Opaque 30,30,30: the goggle has no alpha, its key is 127,127,127, and
+         * the 16 steps from here to white text pass it at 120 and 135. At the
+         * former 70 % black one of them was the key: holes in the letters. */
+        lv_obj_set_style_bg_color(v->panel,lv_color_make(30,30,30),0);
+        lv_obj_set_style_bg_opa(v->panel,LV_OPA_COVER,0);
         lv_obj_set_style_pad_all(v->panel,PANEL_PAD*(i?3:2)/2,0);
         lv_obj_set_style_border_width(v->panel,1,0);
         lv_obj_clear_flag(v->panel,LV_OBJ_FLAG_SCROLLABLE);
@@ -216,6 +234,7 @@ bool airy_studio_input(int key) {
     pthread_mutex_lock(&lvgl_mutex);
     if(!active || g_app_state!=APP_STATE_VIDEO) { pthread_mutex_unlock(&lvgl_mutex); return false; }
     if(key==AV3_BACK) {
+        if(!canopy_mode) live_tab=tab;
         active=false; editing=false; canopy_mode=false; airy_studio_hide(); airy_diag_overlay_invalidate();
     } else if(key==AV3_FUNC) {
         if(!canopy_mode) editing=!editing;
@@ -276,7 +295,59 @@ static void chart_update(studio_layer_t *v,const airy_metrics_t *m,uint64_t now)
     }
     lv_chart_refresh(v->chart);
 }
-void airy_studio_update(const airy_diag_snapshot_t *s,int fhd) {
+/* Only the lines that say something now. */
+static void keep_known(char *text) {
+    char *out=text;
+    for(char *p=text;*p;) {
+        char *e=strchr(p,'\n'); const size_t n=e?(size_t)(e-p):strlen(p);
+        char line[128]; snprintf(line,sizeof(line),"%.*s",(int)(n<sizeof(line)-1?n:sizeof(line)-1),p);
+        const bool known=n && !strstr(line,"N/A") && !strstr(line,"Waiting") && !strstr(line,"STALE");
+        char *next=e?e+1:p+n;
+        if(known) { memmove(out,p,n); out+=n; *out++='\n'; }
+        p=next;
+    }
+    if(out>text) out--;
+    *out=0;
+}
+/* Live Diagnostics: the V3 panel, read only. The dial stays the channel's. In
+ * the user's corner, moved or shortened when Betaflight's OSD is there, and
+ * hidden when nothing fits: it never covers the flight controller's glyphs.
+ * Compact: the values known now. Standard: the whole page. Advanced: both. */
+static void live_panel(studio_layer_t *v,int fhd,const airy_diag_snapshot_t *s,const airy_metrics_t *m,uint64_t now,
+                       const airy_fc_grid_t *grid,bool narrow) {
+    static uint64_t cap_until[2]; static int cap[2];
+    const int k=fhd?3:2; char text[1536],title[48];
+    snprintf(title,sizeof(title),"V3 | %s  %d/7",airy_tab_names[live_tab],live_tab+1);
+    label_text(v->title,title); label_text(v->help,"");
+    int lvl=g_setting.airy.diag_level;
+    if(now<cap_until[fhd] && cap[fhd]<lvl) lvl=cap[fhd]; /* a blinking message must not switch the detail */
+    for(;;lvl--) {
+        airy_v3_page(live_tab,0,s,m,now,text,sizeof(text));
+        if(lvl>=AIRY_DIAG_ADVANCED) {
+            const size_t n=strlen(text);
+            if(n && text[n-1]!='\n' && n+1<sizeof(text)) strcat(text,"\n");
+            airy_v3_page(live_tab,1,s,m,now,text+strlen(text),sizeof(text)-strlen(text));
+        }
+        if(lvl<=AIRY_DIAG_COMPACT) keep_known(text);
+        for(size_t n=strlen(text);n && text[n-1]=='\n';) text[--n]=0;
+        if(!text[0]) snprintf(text,sizeof(text),"Waiting for data");
+        label_text(v->body,text);
+        const int key=200+(live_tab*4+lvl)*2+narrow; int w,h,x,y;
+        panel_size(v,fhd,key,false,0,&w,&h);
+        const airy_place_t at=airy_diag_place(g_setting.airy.diag_pos,1280*k/2,720*k/2,narrow,w,h,grid,
+                                              live_placed[fhd],live_x[fhd],live_y[fhd],&x,&y);
+        if(at!=AIRY_PLACE_NONE) {
+            live_placed[fhd]=true; live_x[fhd]=x; live_y[fhd]=y;
+            panel_at(v,key,x,y,w,h);
+            if(lvl<(int)g_setting.airy.diag_level && now>=cap_until[fhd]) { cap[fhd]=lvl; cap_until[fhd]=now+5000; }
+            return;
+        }
+        if(lvl<=AIRY_DIAG_COMPACT) break;
+    }
+    live_placed[fhd]=false;
+    show(v->panel,false);
+}
+void airy_studio_update(const airy_diag_snapshot_t *s,int fhd,const uint8_t *hide,const uint16_t *built_for) {
     for(int i=0;i<2;i++) if(i!=fhd && layers[i].panel) {
         show(layers[i].panel,false);
         for(int j=0;j<AIRY_WIDGETS;j++) show(layers[i].widget[j],false);
@@ -324,13 +395,14 @@ void airy_studio_update(const airy_diag_snapshot_t *s,int fhd) {
     airy_fc_grid_t grid;
     osd_fc_grid_snapshot(fhd,cells,&grid.rows,&grid.cols,&grid.cell_w,&grid.cell_h,&grid.off_x,&grid.off_y);
     grid.cells=cells;
+    if(hide) for(int i=0;i<grid.rows*grid.cols;i++) if(airy_fc_cell_hidden(hide[i],built_for[i],cells[i])) cells[i]=0x20;
     char text[1536];
-    if(!active) show(v->panel,false);
+    const bool widgets=active ? editing || multi : g_setting.airy.diag_v3; /* diag_v3: a widget layout was saved */
     for(int i=0;i<AIRY_WIDGETS;i++)
-        if((active && !editing && !multi) || (!layout->widget[i].enabled && !(editing && i==selected)))
+        if(!widgets || (!layout->widget[i].enabled && !(editing && i==selected)))
             show(v->widget[i],false);
     /* In interactive mode the selected engineering tab is never automatically reduced. */
-    if(!active || editing || multi) for(int i=0;i<AIRY_WIDGETS;i++) {
+    if(widgets) for(int i=0;i<AIRY_WIDGETS;i++) {
         airy_widget_t w=layout->widget[i]; airy_layout_clamp(&w,r);
         if(!w.enabled && !(editing && i==selected)) continue;
         airy_v3_widget(i,s,&m,now,text,sizeof(text));
@@ -350,14 +422,14 @@ void airy_studio_update(const airy_diag_snapshot_t *s,int fhd) {
         bool overlaps=airy_diag_fc_overlap(&grid,w.x*scale/2,w.y*scale/2,lv_obj_get_width(v->widget[i]),lv_obj_get_height(v->widget[i]))>0;
         show(v->widget[i],!overlaps || editing);
     }
-    if(!active) return;
+    if(!active) { live_panel(v,fhd,s,&m,now,&grid,narrow); return; }
     if(editing) {
         snprintf(text,sizeof(text),"EDIT %s | %s | %s",l==0?"Compact":l==1?"Standard":"Advanced",r?"4:3":"16:9",adjusting?"ADJUST":"SELECT"); label_text(v->title,text);
         const airy_widget_t *w=&draft.widget[selected];
         snprintf(text,sizeof(text),"> %s\nWidget %s | Visible %d\nX %d  Y %d  Width %d\nText %d  Opacity %d  Theme %d\nBackground %d  Step %d\n\nReset / Save / Cancel are dial rows\n%s",fields[field],airy_widget_names[selected],w->enabled,w->x,w->y,w->width,w->font,w->opacity,w->theme,w->background,step,message);
         label_text(v->body,text);
         label_text(v->help,"Dial: select/change | Enter: edit/confirm\nFunc: tabs | Hold Enter: cancel & close");
-        panel_fit(v,fhd,100+narrow,narrow,false,0);
+        panel_fit(v,fhd,150+narrow,narrow,false,0);
     } else {
         static const char *const views[]={"DETAIL 1","DETAIL 2","HISTORY 10s","HISTORY 30s","HISTORY 60s","COLLAPSED","FULL DETAIL","MULTI PANEL"};
         snprintf(text,sizeof(text),"%s  %d/7 | %s",airy_tab_names[tab],tab+1,views[page]); label_text(v->title,text);

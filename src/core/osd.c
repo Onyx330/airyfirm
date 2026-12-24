@@ -615,7 +615,11 @@ void osd_channel_show(bool bShow) {
         }
     }
 
-    if (channel_osd_mode & 0x80 || (bShow && channel_osd_mode && osd_elem_shown(OSD_GOGGLE_CHANNEL))) {
+    // The tag is up for a few seconds after a change only (channel_osd_mode).
+    // The Canopy hides the goggle's permanent elements, but without this answer
+    // to the dial a channel change could not be confirmed there.
+    const bool tag = osd_elem_shown(OSD_GOGGLE_CHANNEL) || g_setting.airy.profile == AIRY_PROFILE_CANOPY;
+    if (channel_osd_mode & 0x80 || (bShow && channel_osd_mode && tag)) {
         lv_label_set_text(g_osd_hdzero.channel[is_fhd], buf);
         lv_obj_set_style_text_color(g_osd_hdzero.channel[is_fhd], color, 0);
         lv_obj_clear_flag(g_osd_hdzero.channel[is_fhd], LV_OBJ_FLAG_HIDDEN);
@@ -716,6 +720,13 @@ static void osd_object_create_label(uint8_t fhd, lv_obj_t **obj, char *text, set
         lv_obj_set_style_text_font(*obj, &lv_font_montserrat_26, 0);
         break;
     }
+}
+
+bool osd_goggle_warning_on(void) {
+    const lv_obj_t *b = g_osd_hdzero.battery_low[is_fhd], *t = g_osd_hdzero.vrx_temp[is_fhd];
+    /* Until the first reading after power-on the voltage is 0: no warning yet. */
+    const bool read = battery_get_millivolts(false) > 3000;
+    return (read && b && !lv_obj_has_flag(b, LV_OBJ_FLAG_HIDDEN)) || (t && !lv_obj_has_flag(t, LV_OBJ_FLAG_HIDDEN));
 }
 
 void osd_show(bool show) {
@@ -1652,7 +1663,11 @@ void osd_inject_mock_fc(void) {
     const float sag = dynamic ? (float)(n % 37) * 0.004f : 0;
     const float cell = dynamic ? 4.20f - (float)(n % 3000) * 0.0003f - sag : 3.92f;
     const float amps = dynamic ? 2.0f + (float)((n * 13) % 780) / 10.0f : 12.4f;
-    const int fly = dynamic ? (int)(n / 8) % 6000 : 323;
+    static uint32_t armed_ms, armed_last;
+    const bool grounded = ctl && emu_ctl_get("grounded");   /* on the bench: the armed timer stands still */
+    if (!grounded) armed_ms += lv_tick_elaps(armed_last);
+    armed_last = lv_tick_get();
+    const int fly = dynamic ? (int)(armed_ms / 1000) % 6000 : 323;
     const int speed = dynamic ? (int)((n * 3) % 141) : 58;
     const int lq = dynamic ? 60 + (int)(n % 40) : 99;
     const int dist = dynamic ? (int)((n * 11) % 2500) : 120;
@@ -1691,7 +1706,8 @@ void osd_inject_mock_fc(void) {
         PUT(top ? 4 : 16, 23, dynamic && (n / 40) % 2 ? "ANGL" : "ACRO");
         PUT(top ? 3 : 16, top ? 44 : 42, "1250" "\x07");         // SYM_MAH
         PUT(top ? 3 : 17, 1, "\x1e\x1f" "12");                  // SYM_SAT_L SYM_SAT_R
-        if (!dynamic || (n / 60) % 2) PUT(12, 21, "DISARMED");
+        if (grounded || (!dynamic || (n / 60) % 2)) PUT(12, 21, "DISARMED");
+        if (ctl && emu_ctl_get("craft=")) PUT(6, 18, emu_ctl_get("craft="));   // OSD_CRAFT_NAME
         PUT(top ? 4 : 17, top ? 1 : 42, "R:1:25");               // OSD_VTX_CHANNEL band:chan:power
         snprintf(b, sizeof(b), "\x11%d\x0c", dist); PUT(top ? 5 : 15, top ? 44 : 1, b);   // SYM_HOMEFLAG ... SYM_M
         // AIRY_CANOPY_EMU_FC_WARN: a Betaflight warning text where osd_warnings.c

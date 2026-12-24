@@ -355,7 +355,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
 
     /* The ground. */
     const airy_canopy_a8_t *g = wedge(width, height, left, scale);
-    if (g) airy_canopy_blend(s, g, th->ground, p->dim * p->shade);
+    if (g) airy_canopy_surface_ground(s, g, th->ground, p->dim * p->shade);
 
     /* Sizes are in world units at 1.0x; the frame's rows are at scale. */
 #define BASELINE(size) (512 - (AIRY_CANOPY_TEXT_BIG - (size)) * scale * 0.25f / frame->U)
@@ -391,7 +391,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
             const float usize = big && strlen(fig->unit) <= 2 ? AIRY_CANOPY_TEXT_UNIT : AIRY_CANOPY_TEXT_SMALL;
             const rgbf_t rgb = fig->alert ? darken(theme_alert(th, fig->alert, text), fig->blink ? 0.22f : 1.0f)
                                           : text;
-            const float va = fig->alert ? a : a * (big ? 1.0f : 0.82f), ua = fig->alert ? a : a * 0.72f;
+            const float va = fig->alert ? a : a * (big ? 1.0f : 0.92f), ua = fig->alert ? a : a * 0.86f;
             /* Stepping by the all-zeroes width holds everything after a
              * reading still while its digits change (upstream). */
             char zeros[sizeof(fig->value)];
@@ -567,6 +567,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
             }
         }
     }
+    airy_canopy_surface_finish(s);
 #undef BASELINE
 }
 

@@ -38,6 +38,10 @@ static bool vtx_element(const uint16_t *t, int n) {
 }
 
 void airy_fc_mask_build(const uint16_t *cells, int rows, int cols, uint8_t *hide) {
+    airy_fc_mask_build_named(cells, rows, cols, NULL, hide);
+}
+
+void airy_fc_mask_build_named(const uint16_t *cells, int rows, int cols, const airy_fc_labels_t *names, uint8_t *hide) {
     if (!cells || !hide || rows <= 0 || cols <= 0) return;
     memset(hide, 1, (size_t)rows * cols);
     /* Two different flight modes on one screen: the Canopy shows neither
@@ -74,7 +78,7 @@ void airy_fc_mask_build(const uint16_t *cells, int rows, int cols, uint8_t *hide
                 while (g < cols && g - e <= JOIN_GAP && blank(row[g])) g++;
                 c = g - e <= JOIN_GAP ? g : e;      /* the next token of the phrase, or a blank */
             }
-            if (message) memset(h + from, 0, (size_t)(to - from));
+            if (message && !airy_fc_label_is(names, row + from, to - from, r, from)) memset(h + from, 0, (size_t)(to - from));
         }
     }
 }

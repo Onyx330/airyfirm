@@ -79,6 +79,28 @@ static bool quad_box(const airy_canopy_quad_t *q, int cx1, int cy1, int cx2, int
     return true;
 }
 
+/* Averages n x n source pixels into one. The atlas is drawn at a third to a
+ * tenth of its size; one bilinear sample a pixel then looks at 4 of up to 100
+ * source pixels and whole strokes fall between the samples ("CELL" and "RC LQ"
+ * lost strokes, on the goggle as in the emulator). The GPU original has its
+ * minification filter for this. */
+static uint8_t *shrink(const uint8_t *src, int w, int h, int n, int *ow, int *oh) {
+    *ow = (w + n - 1) / n; *oh = (h + n - 1) / n;
+    uint8_t *out = malloc((size_t)*ow * *oh);
+    if (!out) return NULL;
+    const unsigned area = (unsigned)(n * n);
+    for (int y = 0; y < *oh; y++)
+        for (int x = 0; x < *ow; x++) {
+            unsigned sum = 0;
+            const int x1 = (x + 1) * n < w ? (x + 1) * n : w, y1 = (y + 1) * n < h ? (y + 1) * n : h;
+            for (int v = y * n; v < y1; v++) for (int u = x * n; u < x1; u++) sum += src[(size_t)v * w + u];
+            out[(size_t)y * *ow + x] = (uint8_t)((sum + area / 2) / area);
+        }
+    return out;
+}
+
+static float side(airy_canopy_point_t a, airy_canopy_point_t b) { return hypotf(a.x - b.x, a.y - b.y); }
+
 bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
                             const airy_canopy_quad_t *q,
                             int cx1, int cy1, int cx2, int cy2,
@@ -88,6 +110,16 @@ bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
     double m[9];
     if (!airy_canopy_homography(q, m)) return false;
     if (!quad_box(q, cx1, cy1, cx2, cy2, out)) return false;
+    /* How many source pixels one screen pixel spans, at the larger end. */
+    const float tall = fmaxf(side(q->p[0], q->p[3]), side(q->p[1], q->p[2]));
+    const int n = tall > 0 ? (int)(src_h / tall + 0.3f) : 1;
+    const float step = n > 1 && n <= 32 ? (float)n : 1.0f, full_w = src_w / step, full_h = src_h / step;
+    uint8_t *small = NULL;
+    if (n > 1 && n <= 32) {
+        small = shrink(src, src_w, src_h, n, &src_w, &src_h);
+        if (!small) { airy_canopy_a8_free(out); return false; }
+        src = small;
+    }
 #define AT(X, Y) (((X) < 0 || (Y) < 0 || (X) >= src_w || (Y) >= src_h) ? 0.0f : (float)src[(size_t)(Y) * src_w + (X)])
     for (int y = 0; y < out->height; ++y) {
         const double px = out->x + 0.5, py = out->y + y + 0.5;
@@ -98,7 +130,7 @@ bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
             const double r = 1 / den;
             const float u = (float)(nx * r), v = (float)(ny * r);
             if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) continue;
-            const float sx = u * src_w - 0.5f, sy = v * src_h - 0.5f;
+            const float sx = u * full_w - 0.5f, sy = v * full_h - 0.5f;
             const int ix = (int)floorf(sx), iy = (int)floorf(sy);
             const float fx = sx - ix, fy = sy - iy;
             const float a = (AT(ix, iy) * (1 - fx) + AT(ix + 1, iy) * fx) * (1 - fy) +
@@ -107,6 +139,7 @@ bool airy_canopy_warp_alpha(const uint8_t *src, int src_w, int src_h,
         }
     }
 #undef AT
+    free(small);
     return true;
 }
 
@@ -164,7 +197,9 @@ bool airy_canopy_quad_mask(const airy_canopy_quad_t *quad,
 static const float kWedgeX[4] = {-AIRY_CANOPY_BLEED, 156.0f, 252.0f, 300.0f};
 static const float kWedgeTop[4] = {462.0f, 462.0f, 462.0f, 526.0f};
 static const float kWedgeBot[4] = {590.0f, 590.0f, 590.0f, 526.0f};
-static const float kWedgeA[4] = {0.66f, 0.34f, 0.11f, 0.0f};
+/* Upstream fades 0.66 .. 0 into the picture, which needs an alpha plane. On the
+ * keyed display that fade is a fog of light greys the text drowns in. */
+static const float kWedgeA[4] = {0.88f, 0.84f, 0.78f, 0.74f};
 
 typedef struct { airy_canopy_point_t p; float alpha; } wedge_vertex_t;
 
@@ -310,6 +345,13 @@ static inline void over(uint32_t *d, uint32_t rgb, unsigned a /* 0..255 */) {
      * oa = 255 and c = (sc * 255 + 127) / 255 = sc; an empty destination
      * gives oa = a and c = (sc * a + a / 2) / a = sc. */
     if (a == 255 || da == 0) { *d = (a == 255 ? 0xFF000000u : (uint32_t)a << 24) | (rgb & 0xFFFFFFu); return; }
+    if (da == 255) { /* the usual case on the opaque ground: the general formula with oa = 255 */
+        uint32_t o = 0xFF000000u;
+        for (int sh = 0; sh <= 16; sh += 8)
+            o |= ((((rgb >> sh) & 0xFF) * a + ((dst >> sh) & 0xFF) * (255 - a) + 127) * 0x8081u >> 23) << sh;
+        *d = o;
+        return;
+    }
     const unsigned oa = a + da * (255 - a) / 255;
     if (!oa) { *d = 0; return; }
     unsigned c[3];
@@ -320,6 +362,44 @@ static inline void over(uint32_t *d, uint32_t rgb, unsigned a /* 0..255 */) {
         if (c[k] > 255) c[k] = 255;
     }
     *d = (oa << 24) | (c[0] << 16) | (c[1] << 8) | c[2];
+}
+
+/* rgb at a over the key, or nothing where that is as good as the key. */
+static uint32_t on_key(uint32_t rgb, unsigned a) {
+    if (a < 24) return 0;
+    uint32_t o = 0xFF000000u;
+    for (int sh = 0; sh <= 16; sh += 8)
+        o |= ((((rgb >> sh) & 0xFF) * a + AIRY_CANOPY_KEY * (255 - a) + 127) / 255) << sh;
+    return o;
+}
+
+void airy_canopy_surface_ground(airy_canopy_surface_t *s, const airy_canopy_a8_t *m, uint32_t rgb, float opa) {
+    if (!s || !s->pixels || !m || !m->pixels || opa <= 0) return;
+    const unsigned k = (unsigned)lroundf(clampf(opa, 0, 1) * 256);
+    uint32_t lut[256];
+    for (unsigned i = 0; i < 256; i++) lut[i] = on_key(rgb, (i * k) >> 8);
+    int x0 = m->x > s->x ? m->x : s->x, x1 = m->x + m->width < s->x + s->width ? m->x + m->width : s->x + s->width;
+    for (int y = 0; y < m->height; y++) {
+        const int sy = m->y + y - s->y;
+        if (sy < 0 || sy >= s->height) continue;
+        const uint8_t *src = m->pixels + (size_t)y * m->width - m->x;
+        uint32_t *dst = s->pixels + (size_t)sy * s->width - s->x;
+        for (int x = x0; x < x1; x++) dst[x] = lut[src[x]];
+    }
+}
+
+void airy_canopy_surface_finish(airy_canopy_surface_t *s) {
+    if (!s || !s->pixels) return;
+    const unsigned lo = AIRY_CANOPY_KEY - AIRY_CANOPY_KEY_CLEAR, span = 2 * AIRY_CANOPY_KEY_CLEAR;
+    for (size_t i = 0, n = (size_t)s->width * s->height; i < n; i++) {
+        uint32_t c = s->pixels[i];
+        if (!c) continue;
+        if (c < 0xFF000000u) s->pixels[i] = c = on_key(c, c >> 24);
+        const unsigned g = (c >> 8) & 0xFF;
+        if (g - lo > span || ((c >> 16) & 0xFF) - lo > span || (c & 0xFF) - lo > span || !c) continue;
+        const uint32_t v = g < AIRY_CANOPY_KEY ? lo - 1 : lo + span + 1;
+        s->pixels[i] = 0xFF000000u | v << 16 | v << 8 | v;
+    }
 }
 
 void airy_canopy_blend_span(airy_canopy_surface_t *s, const airy_canopy_a8_t *m,

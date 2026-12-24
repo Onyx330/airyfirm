@@ -53,6 +53,17 @@ bool airy_canopy_bake_wedge(int width, int height, bool left, float s,
                             int clip_x1, int clip_y1, int clip_x2, int clip_y2,
                             airy_canopy_a8_t *out);
 
+/* The goggle has no alpha plane. The OSD goes to the FPGA as plain video, and
+ * the FPGA shows the camera only where a pixel is the key grey 0x7F7F7F. So a
+ * "translucent" ground is really an opaque grey one, and any mix that lands on
+ * the key is a hole in the wing. These two draw for that display:
+ * ground: the wing's ground in rgb, opaque, only its outline mixed with the key;
+ * finish: every pixel either untouched (0) or opaque and clear of the key. */
+#define AIRY_CANOPY_KEY 0x7Fu
+#define AIRY_CANOPY_KEY_CLEAR 10   /* kept this far from the key; its tolerance is not documented */
+void airy_canopy_surface_ground(airy_canopy_surface_t *s, const airy_canopy_a8_t *m, uint32_t rgb, float opa);
+void airy_canopy_surface_finish(airy_canopy_surface_t *s);
+
 /* Composite a mask in colour rgb (0xRRGGBB) at opacity opa (0..1). */
 void airy_canopy_blend(airy_canopy_surface_t *s, const airy_canopy_a8_t *m,
                        uint32_t rgb, float opa);

@@ -30,7 +30,7 @@ test_canopy_bind: test_canopy_bind.c ../../src/core/airy_canopy_bind.c ../../src
 test_fc_osd: test_fc_osd.c ../../src/core/airy_fc_osd.c
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -lm -o $@
 
-test_fc_mask: test_fc_mask.c ../../src/core/airy_fc_mask.c ../../src/core/airy_fc_osd.c ../../src/core/airy_canopy_layout.c ../../lib/minIni/src/minIni.c
+test_fc_mask: test_fc_mask.c ../../src/core/airy_fc_mask.c ../../src/core/airy_fc_label.c ../../src/core/airy_fc_osd.c ../../src/core/airy_canopy_layout.c ../../lib/minIni/src/minIni.c
 	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -lm -o $@
 
 test_link_estimate: test_link_estimate.c ../../src/core/airy_link_estimate.c
