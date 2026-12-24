@@ -258,6 +258,7 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         (g_setting.airy.profile==AIRY_PROFILE_CANOPY && g_setting.airy.canopy_hud && !airy_studio_active())) && osd_visible;
     const bool enabled = (g_setting.airy.diag_enabled && osd_visible) || airy_studio_active() || canopy;
     airy_metrics_enable(enabled);
+    airy_metrics_video_enable(airy_studio_active() && !airy_studio_canopy_active());
     if (!enabled) {
         airy_diag_overlay_hide();
         last_refresh_ms = 0;

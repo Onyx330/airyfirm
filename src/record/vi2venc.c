@@ -24,9 +24,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "vi2venc.h"
 #include "spspps_patch.h"
+#include "../core/airy_video_stats.h"
 
 #define max(a, b)  ((a)>(b) ? (a) : (b))
 
@@ -66,6 +68,16 @@ static VencFrameType_e vi2venc_frameType(Vi2Venc_t* vv, VENC_PACK_S* vencPack)
     return frameType;
 }
 
+/* AIRYFIRM: measured encoder output for Diagnostics V3, one short line a second
+ * in /tmp (RAM), replaced whole. A failure here never touches the recording. */
+static void encstat_publish(const char *line)
+{
+    FILE *fp = fopen(AIRY_ENCSTAT ".new", "w");
+    if (!fp) return;
+    const bool ok = fputs(line, fp) >= 0;
+    if (fclose(fp) == 0 && ok) rename(AIRY_ENCSTAT ".new", AIRY_ENCSTAT);
+}
+
 static void* vi2venc_frameProc(void *arg)
 {
     Vi2Venc_t* vv = (Vi2Venc_t*)arg;
@@ -85,6 +97,8 @@ static void* vi2venc_frameProc(void *arg)
 
     uint8_t* frameData = malloc(2*1024*1024);
     int frameLen = 0;
+    airy_encstat_t encstat = {0};
+    char encline[96];
 
 #if(0)
     VencHeaderData vencheader;
@@ -121,6 +135,8 @@ static void* vi2venc_frameProc(void *arg)
             }
 
             if( frameLen > 0 ) {
+                if (airy_encstat_frame(&encstat, (uint32_t)frameLen, airy_stat_ms(), encline, sizeof(encline)))
+                    encstat_publish(encline);
                 if( vv->cbOnFrame ) {
                     frameType = vi2venc_frameType(vv, VencFrame.mpPack);
                     //vv->cbOnFrame(vv, frameData, frameLen, frameType, count*30*90, vv->contextOfOnFrame);
@@ -133,6 +149,7 @@ static void* vi2venc_frameProc(void *arg)
     }
 
     free(frameData);
+    unlink(AIRY_ENCSTAT);
     LOGD("venc thread exit");
 
     return NULL;

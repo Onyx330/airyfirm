@@ -15,6 +15,11 @@ static const char *age(uint64_t at,uint64_t now,char *b,size_t n) {
     return b;
 }
 static const char *val(int v,char *b,size_t n) { if(v<0) snprintf(b,n,"N/A"); else snprintf(b,n,"%d",v); return b; }
+/* A measured rate, or why there is none. */
+static const char *rate(const airy_metrics_t *m,uint64_t now,double v,const char *why,char *b,size_t n) {
+    if(m->system.at && airy_fresh(m->system.at,now) && v>=0) snprintf(b,n,"%.1f",v); else snprintf(b,n,"N/A%s",why);
+    return b;
+}
 static const airy_history_t *latest(const airy_metrics_t *m,uint64_t now) {
     if(!m->count || !airy_fresh(m->sampled_at,now)) return NULL;
     return &m->history[(m->head+AIRY_HISTORY-1)%AIRY_HISTORY];
@@ -68,7 +73,8 @@ void airy_v3_page(int tab,int page,const airy_diag_snapshot_t *s,const airy_metr
     if(tab==0) {
         int ids[]={AW_RX,AW_FPS,AW_VLQ,AW_DLQ,AW_LOCK,AW_TEMP,AW_CPU,AW_RAM};
         for(unsigned i=0;i<sizeof(ids)/sizeof(ids[0]);i++) { airy_v3_widget(ids[i],s,m,now,w,sizeof(w)); add(out,n,"%s\n",w); }
-        add(out,n,"RX: No accessible RX byte counter");
+        add(out,n,"OSD OUT FPS: %s\n",rate(m,now,m->system.display_fps,"",a,sizeof(a)));
+        add(out,n,"LIVE LATENCY ms: N/A");
     } else if(tab==1) {
         if(!page) {
             for(int i=0;i<4;i++) {
@@ -79,7 +85,7 @@ void airy_v3_page(int tab,int page,const airy_diag_snapshot_t *s,const airy_metr
                 else add(out,n," | min/avg/max N/A\n");
             }
             for(int i=0;i<2;i++) add(out,n,"R%d RSSI age %s\n",i,age(m->rx[i].rssi_at,now,a,sizeof(a)));
-            add(out,n,"CH %s %d MHz | %s (configured)\nRAW is not dBm; history = observed samples",s->channel,s->channel_mhz,s->bw_narrow<0?"BW N/A":s->bw_narrow?"NARROW":"WIDE");
+            add(out,n,"CH %s %d MHz | %s (configured)\nRAW is not dBm",s->channel,s->channel_mhz,s->bw_narrow<0?"BW N/A":s->bw_narrow?"NARROW":"WIDE");
         } else {
             for(int i=0;i<2;i++) {
                 const airy_rx_t *r=&m->rx[i];
@@ -97,14 +103,17 @@ void airy_v3_page(int tab,int page,const airy_diag_snapshot_t *s,const airy_metr
         add(out,n,"Source %s\n",s->source==AIRY_SRC_HDZERO?"HDZero":s->source==AIRY_SRC_ANALOG?"Analog":s->source==AIRY_SRC_HDMI_IN?"HDMI":s->source==AIRY_SRC_AV_IN?"AV":"Other");
         if(!page) {
             add(out,n,"Video %s (reported)\nMode FPS %s (not measured)\nAspect %s (reported)\n",mode?airy_diag_video_mode_name(s->cam_mode):"N/A",val(mode?fps[s->cam_mode]:-1,a,sizeof(a)),mode?(s->cam_43?"4:3":"16:9"):"N/A");
-            add(out,n,"VI Input FPS: N/A\nDisplay FPS: N/A\nDVR Encode FPS: N/A\nObserved mode changes %llu",(unsigned long long)m->mode_changes);
-        } else add(out,n,"Frame interval min/avg/max: N/A\nFrame jitter / stalls: N/A\nDropped / repeated frames: N/A\nVI buffer occupancy / timeout: N/A\nEnd-to-end latency: N/A\nMode period is NOT total latency");
+            add(out,n,"VI Input FPS: N/A\nDisplay FPS: N/A (FPGA)\n");
+            add(out,n,"OSD Output FPS: %s\n",rate(m,now,m->system.display_fps,"",a,sizeof(a)));
+            add(out,n,"DVR Encode FPS: %s\n",rate(m,now,m->system.encode_fps,s->rec_active?"":" (not recording)",a,sizeof(a)));
+            add(out,n,"Observed mode changes %llu",(unsigned long long)m->mode_changes);
+        } else add(out,n,"Frame interval min/avg/max: N/A\nFrame jitter / stalls: N/A\nDropped / repeated frames: N/A\nVI buffer occupancy / timeout: N/A\nLive latency ms: N/A (no camera timestamp)\nMode period is NOT total latency");
     } else if(tab==3) {
         if(!page) {
             add(out,n,"Observed video valid %s\n",val(h?h->valid:-1,a,sizeof(a)));
             airy_v3_widget(AW_OSD,s,m,now,w,sizeof(w)); add(out,n,"%s\n",w);
             add(out,n,"Valid->invalid events %llu\nLast loss monotonic %llums\nCompleted outages %llums | max %llums\nOpen outage %llums\n",(unsigned long long)m->signal.losses,(unsigned long long)m->signal.last_loss,(unsigned long long)m->signal.total_ms,(unsigned long long)m->signal.longest_ms,(unsigned long long)(m->signal.since && now>=m->signal.since?now-m->signal.since:0));
-            add(out,n,"Unknown/stale intervals are not counted");
+            add(out,n,"Unknown intervals not counted");
         } else {
             add(out,n,"OSD CRC-accepted packets %llu\nOSD CRC rejects %llu | length rejects %llu\nOSD sequence gaps: N/A\nLock losses %llu | last %llums\nLock outage completed %llums | max %llums\nCurrent lock %llums\nOSD errors are NOT RF video packet loss",(unsigned long long)m->osd_ok,(unsigned long long)m->osd_crc_errors,(unsigned long long)m->osd_length_errors,(unsigned long long)m->lock.losses,(unsigned long long)m->lock.last_loss,(unsigned long long)m->lock.total_ms,(unsigned long long)m->lock.longest_ms,(unsigned long long)(h && m->lock_since && now>=m->lock_since?now-m->lock_since:0));
         }
@@ -130,7 +139,8 @@ void airy_v3_page(int tab,int page,const airy_diag_snapshot_t *s,const airy_metr
             add(out,n,"System uptime %.1fs | App %.1fs\nSample age %s",p->uptime,p->process_uptime,age(p->at,now,a,sizeof(a)));
         } else add(out,n,"System measurements unavailable\nEmulator does not impersonate BoxPro sensors");
     } else if(tab==5) {
-        add(out,n,"DVR %s | Format %s\nSD %s | Free %ld MB\nRecord OSD %s (configured)\nDVR BR preset %d (configured)\nEncode FPS / bitrate: N/A\nMux / write error counters: N/A\nSD WRITE MB/s: N/A\nNo DVR instrumentation added",s->rec_active?"ON":"OFF",s->rec_ts?"TS":"MP4",s->sd_ready?"READY":"NOT READY",s->sd_free_mb,s->record_osd?"YES":"NO",s->bitrate_scale);
+        add(out,n,"DVR %s | Format %s\nSD %s | Free %ld MB\nRecord OSD %s (configured)\nDVR BR preset %d (configured)\nEncode FPS: %s\nEncode Mbps: %s (file, not RX)\nMux / write error counters: N/A\nSD WRITE MB/s: N/A",s->rec_active?"ON":"OFF",s->rec_ts?"TS":"MP4",s->sd_ready?"READY":"NOT READY",s->sd_free_mb,s->record_osd?"YES":"NO",s->bitrate_scale,
+            rate(m,now,m->system.encode_fps,"",a,sizeof(a)),rate(m,now,m->system.encode_mbps,"",b,sizeof(b)));
     } else {
         if(!page) {
             for(int i=0;i<2;i++) {

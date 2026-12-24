@@ -1,5 +1,6 @@
 #include "core/airy_metrics.h"
 #include "core/airy_v3_format.h"
+#include "core/airy_video_stats.h"
 #include "core/airy_layout.h"
 #include "core/airy_canopy_layout.h"
 #include <assert.h>
@@ -93,4 +94,32 @@ static void format(void) {
     airy_v3_widget(AW_FPS,&s,&m,100,out,sizeof(out)); assert(!strcmp(out,"VI FPS: N/A"));
     puts("V3: transitions, stale data, mapping, ring, CPU, persistence, bounds, N/A PASS");
 }
-int main(void) { transitions(); metrics(); layout(); canopy_layout(); format(); return 0; }
+/* Text laid out as disp_sys_show prints it (strings of mkapp/app/ko/disp.ko). */
+static void video_rates(void) {
+    uint64_t n=7;
+    assert(airy_disp_parse("screen 0:\nde_rate 432000000 hz, ref_fps:60\nmgr0: 1280x720\n\tvdpo output mode(5)\tfps:60.6\t1280x 720\n\terr:0\tskip:3\tirq:123456789012\tvsync:0\tvsync_skip:0\t\n",&n) && n==123456789012ull);
+    n=7;
+    assert(!airy_disp_parse("",&n) && !airy_disp_parse("screen 0:\n\terr:0\tirq:5\n",&n));
+    assert(!airy_disp_parse("\tvdpo output mode(5)\tfps:60.6",&n) && !airy_disp_parse("vdpo output irq:x",&n) && n==7);
+    assert(airy_rate(100,1000,190,2000)==90 && airy_rate(0,0,90,1000)==-1);       /* no first sample */
+    assert(airy_rate(100,1000,90,2000)==-1 && airy_rate(1,2000,9,1000)==-1);      /* restarted, clock stepped */
+    assert(airy_rate(1,1000,9,1100)==-1 && airy_rate(1,1000,9,9000)==-1);         /* too short, too old */
+    airy_encstat_t e={0}; char line[96]; uint64_t at; double fps,mbps; unsigned lines=0;
+    for(unsigned i=0;i<=270;i++) if(airy_encstat_frame(&e,47222,5000+i*1000/90,line,sizeof(line))) {
+        lines++; assert(airy_encstat_parse(line,&at,&fps,&mbps));
+        assert(fps>89 && fps<91 && mbps>33 && mbps<35 && at>=6000);
+    }
+    assert(lines==3);
+    assert(!airy_encstat_parse("",&at,&fps,&mbps) && !airy_encstat_parse("1 2 3",&at,&fps,&mbps));
+    assert(!airy_encstat_parse("6000 90 4250000 100",&at,&fps,&mbps)); /* cut short: 100 of 1000 */
+    assert(!airy_encstat_parse("6000 90 4250000 0\n",&at,&fps,&mbps));
+    /* On screen: a rate only when it is fresh, N/A otherwise. */
+    airy_diag_snapshot_t s; airy_diag_snapshot_init(&s); airy_metrics_t m={0}; char out[1536];
+    m.system.at=9000; m.system.display_fps=59.94; m.system.encode_fps=-1; m.system.encode_mbps=-1;
+    airy_v3_page(2,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"OSD Output FPS: 59.9") && strstr(out,"DVR Encode FPS: N/A (not recording)"));
+    airy_v3_page(2,0,&s,&m,99000,out,sizeof(out)); assert(strstr(out,"OSD Output FPS: N/A"));
+    m.system.encode_fps=89.9; m.system.encode_mbps=34;
+    airy_v3_page(5,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"Encode FPS: 89.9") && strstr(out,"Encode Mbps: 34.0 (file, not RX)"));
+    puts("V3: measured display and encoder rates PASS");
+}
+int main(void) { video_rates(); transitions(); metrics(); layout(); canopy_layout(); format(); return 0; }

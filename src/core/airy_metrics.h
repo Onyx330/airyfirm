@@ -23,6 +23,8 @@ typedef struct {
     long mem_total, mem_available, rss, threads, cpu_khz;
     uint64_t at;
     char version[64];
+    /* Measured, -1 when there is no measurement (airy_video_stats.h). */
+    double display_fps, encode_fps, encode_mbps;
 } airy_system_t;
 typedef struct {
     airy_rx_t rx[2];
@@ -53,6 +55,7 @@ void airy_metrics_sensor(int temperature,int fan,int input_mv,int thermal);
 void airy_metrics_sample(bool observing_hdz, int vlq, bool lock, uint64_t now);
 void airy_metrics_snapshot(airy_metrics_t *out);
 void airy_metrics_enable(bool enabled);
+void airy_metrics_video_enable(bool enabled); /* video rates: only while V3 is on screen */
 bool airy_metrics_system_start(void);
 bool airy_cpu_delta(uint64_t total, uint64_t idle, uint64_t prev_total,
                     uint64_t prev_idle, double *percent);

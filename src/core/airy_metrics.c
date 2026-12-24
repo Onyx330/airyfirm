@@ -1,4 +1,5 @@
 #include "airy_metrics.h"
+#include "airy_video_stats.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -8,8 +9,9 @@
 #include <stdlib.h>
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-static airy_metrics_t data = {.signal.previous = -1, .lock.previous = -1};
-static atomic_bool enabled;
+static airy_metrics_t data = {.signal.previous = -1, .lock.previous = -1,
+    .system = {.display_fps = -1, .encode_fps = -1, .encode_mbps = -1}};
+static atomic_bool enabled, video_enabled;
 static uint64_t last_osd_count;
 
 void airy_metrics_config(int mode,int ratio43,int font,const char *fc,int temp,int type,int version,int lock) {
@@ -148,6 +150,35 @@ bool airy_cpu_delta(uint64_t total,uint64_t idle,uint64_t pt,uint64_t pi,double 
     if(total<=pt || idle<pi || idle-pi>total-pt) return false;
     *p=100.0*(double)((total-pt)-(idle-pi))/(double)(total-pt); return true;
 }
+void airy_metrics_video_enable(bool on) { atomic_store(&video_enabled,on); }
+static bool read_file(const char *path,char *out,size_t n) {
+    FILE *f=path?fopen(path,"r"):NULL;
+    if(!f) return false;
+    size_t got=fread(out,1,n-1,f); fclose(f); out[got]=0;
+    return got>0;
+}
+/* The emulator has neither counter: only a test may name a file for each. */
+static void read_video(airy_system_t *s) {
+    static uint64_t frames0,at0;
+#ifdef EMULATOR_BUILD
+    const char *disp=getenv("AIRY_EMU_DISP_SYS"),*enc=getenv("AIRY_EMU_ENCSTAT");
+#else
+    const char *disp=AIRY_DISP_SYS,*enc=AIRY_ENCSTAT;
+#endif
+    static char text[4097];
+    uint64_t frames,at=0; double fps,mbps;
+    s->display_fps=s->encode_fps=s->encode_mbps=-1;
+    if(!atomic_load(&video_enabled)) { at0=0; return; }
+    if(read_file(disp,text,sizeof(text)) && airy_disp_parse(text,&frames)) {
+        const uint64_t now=airy_mono_ms();
+        s->display_fps=airy_rate(frames0,at0,frames,now);
+        frames0=frames; at0=now;
+    } else at0=0;
+    if(read_file(enc,text,sizeof(text)) && airy_encstat_parse(text,&at,&fps,&mbps) &&
+       airy_mono_ms()>=at && airy_mono_ms()-at<=2500) {
+        s->encode_fps=fps; s->encode_mbps=mbps;
+    }
+}
 /* Only this worker reads procfs/sysfs. Never holds the snapshot mutex during I/O. */
 static void *system_worker(void *unused) {
     (void)unused;
@@ -158,6 +189,7 @@ static void *system_worker(void *unused) {
         airy_system_t s={.cpu=-1,.process_cpu=-1,.load=-1,.uptime=-1,
             .mem_total=-1,.mem_available=-1,.rss=-1,.threads=-1,.cpu_khz=-1,.process_uptime=-1};
         s.at=airy_mono_ms();
+        read_video(&s);
 #if defined(__linux__) && !defined(EMULATOR_BUILD)
         FILE *f=fopen("/proc/stat","r");
         unsigned long long u,n,sy,id,wa,irq,soft,steal;
