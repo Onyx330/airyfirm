@@ -1,0 +1,67 @@
+name: Host tests
+
+# Runs on every push. Builds and runs native test programs only: no firmware
+# image is produced.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit and safety tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the upstream baseline for the menu comparison
+        run: git fetch --depth 1 origin 3f0461f4f204e392667feff9561f7b26d7b665da
+
+      - name: Unit tests
+        run: |
+          failed=""
+          for makefile in test/*/Makefile; do
+            dir="$(dirname "$makefile")"
+            echo "::group::$dir"
+            make -C "$dir" run || failed="$failed $dir"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+
+      - name: Safety regression tests
+        run: |
+          failed=""
+          for script in test/safety/test_*.py; do
+            echo "::group::$script"
+            python3 "$script" || failed="$failed $script"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::failed:$failed"; exit 1; }
+
+  sanitizers:
+    name: HUD tests and fuzzing (ASan, UBSan)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      SAN: -std=gnu11 -g -O1 -Wall -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: HUD unit tests with sanitizers
+        run: make -C test/airyfirm_ui run CFLAGS="$SAN"
+
+      - name: Fuzz the OSD reader, bindings and renderer
+        working-directory: test/airyfirm_ui
+        run: |
+          make fuzz_canopy fuzz_stateful CFLAGS="$SAN"
+          ./fuzz_stateful 100000 "$GITHUB_RUN_NUMBER" 0
+          ./fuzz_stateful 100000 "$GITHUB_RUN_NUMBER" 1
+          ./fuzz_canopy 60000 "$GITHUB_RUN_NUMBER" 60

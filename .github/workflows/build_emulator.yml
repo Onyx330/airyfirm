@@ -1,23 +1,26 @@
 name: Build Emulator
 
-# Builds the SDL emulator for all three desktop targets. On every push / PR the
-# three build jobs run as a regression gate (with a headless Linux screenshot).
-# A GitHub Release with downloadable binaries is produced ONLY when a semver tag
-# (v*) is pushed -- ordinary pushes never release.
+# Builds the SDL emulator for the desktop targets on every push / PR as a
+# regression gate, with headless Linux screenshots. The emulator is a desktop
+# program, not firmware. Nothing is released and no binaries are uploaded; the
+# only artifact is the screenshots.
 #
 # Linux + Windows build inside the devcontainer images (same Dockerfiles as local
 # dev); macOS builds natively on a mac runner (its cross image needs Apple's
-# non-redistributable SDK, which CI can't stage). The goggle firmware is covered
-# by the existing build_and_release_* workflows.
+# non-redistributable SDK, which CI can't stage). Goggle firmware is built only
+# on request by the firmware_* workflows.
 
 on:
   push:
     branches: ['**']
-    tags: ['v*']
   pull_request:
 
 permissions:
-  contents: write # the release job needs to create releases + upload assets
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux:
@@ -57,18 +60,28 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src -e REPO_ROOT=/src hdzero-dev \
             bash .devcontainer/emu.sh shot menu 6 ""
 
-      - name: Strip + stage binary
+      # The BoxPro is AIRYFIRM's target: same check with its panel and UI metrics.
+      - name: Build and screenshot the BoxPro emulator
         run: |
-          docker run --rm -v "$PWD:/src" -w /src hdzero-dev strip build_emu_linux/HDZGOGGLE
-          mkdir -p dist
-          cp build_emu_linux/HDZGOGGLE dist/hdzero-emulator-linux-x86_64
+          docker run --rm -v "$PWD:/src" -w /src -e REPO_ROOT=/src -e HDZ_TARGET=boxpro hdzero-dev \
+            bash .devcontainer/emu.sh all boxpro-menu 8 ""
+
+      # emu.sh does not fail when the app dies: a blank screenshot does.
+      - name: Check that both emulators drew their menu
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src hdzero-dev bash -c '
+            for f in emu-out/menu.png emu-out/boxpro-menu.png; do
+              colors=$(identify -format "%k" "$f")
+              echo "$f: $colors colours"
+              [ "$colors" -gt 50 ] || { echo "::error::$f is blank"; exit 1; }
+            done'
 
       - uses: actions/upload-artifact@v4
         with:
-          name: emulator-linux
+          name: emulator-screenshots
           path: |
-            dist/hdzero-emulator-linux-x86_64
             emu-out/menu.png
+            emu-out/boxpro-menu.png
 
   windows:
     name: Windows
@@ -86,17 +99,6 @@ jobs:
       - name: Cross-compile Windows .exe
         run: bash .devcontainer/build.sh windows
 
-      - name: Strip + stage binary
-        run: |
-          docker run --rm -v "$PWD:/src" -w /src hdzero-dev-win x86_64-w64-mingw32-strip build_win_x64/HDZGOGGLE.exe
-          mkdir -p dist
-          cp build_win_x64/HDZGOGGLE.exe dist/hdzero-emulator-windows-x86_64.exe
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: emulator-windows
-          path: dist/hdzero-emulator-windows-x86_64.exe
-
   macos:
     name: macOS
     runs-on: macos-latest
@@ -112,37 +114,3 @@ jobs:
         run: |
           cmake -S . -B build_emu -DEMULATOR_BUILD=ON -DHDZ_GOGGLE=ON -DCMAKE_BUILD_TYPE=Debug
           make -C build_emu -j"$(sysctl -n hw.ncpu)"
-
-      - name: Strip + stage binary
-        run: |
-          strip build_emu/HDZGOGGLE
-          mkdir -p dist
-          cp build_emu/HDZGOGGLE dist/hdzero-emulator-macos-arm64
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: emulator-macos
-          path: dist/hdzero-emulator-macos-arm64
-
-  release:
-    name: Release
-    needs: [linux, windows, macos]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Collect release binaries
-        run: |
-          mkdir -p release
-          find artifacts -type f -name 'hdzero-emulator-*' -exec cp {} release/ \;
-          echo "release assets:"; ls -la release
-
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release/*
-          draft: true
-          generate_release_notes: true

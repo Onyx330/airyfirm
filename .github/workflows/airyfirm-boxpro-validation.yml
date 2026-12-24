@@ -1,10 +1,7 @@
 name: AIRYFIRM BoxPro validation
 
 on:
-  workflow_dispatch:
-  push:
-    branches:
-      - airyfirm/dual-dvr
+  workflow_dispatch: # manual only
 
 permissions:
   contents: read
@@ -99,8 +96,6 @@ jobs:
             if [ -d build_boxpro/out ]; then
               find build_boxpro/out -type f -print0 | sort -z | \
                 xargs -0 -r sha256sum > "$logs/$revision-sha256.txt"
-              mkdir -p "$logs/$revision-output"
-              cp -a build_boxpro/out/. "$logs/$revision-output/"
             fi
           done
           diff -u "$logs/baseline-sha256.txt" "$logs/airyfirm-sha256.txt" \
@@ -138,11 +133,11 @@ jobs:
             python3 "$script" > "$logs/$name.log" 2>&1
             echo "test_exit=$?" >> "$logs/$name.log"
           done
-      - name: Upload experimental outputs and complete logs
+      - name: Upload logs and hashes (no firmware images)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: EXPERIMENTAL-NOT-DEVICE-VALIDATED-boxpro
+          name: boxpro-validation-logs
           path: ${{ runner.temp }}/airyfirm-logs
           if-no-files-found: warn
       - name: Fail if any required build or test failed
