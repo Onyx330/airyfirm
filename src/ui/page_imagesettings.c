@@ -144,7 +144,7 @@ static void page_imagesettings_enter() {
     setting_image_source_t image_source = image_source_from_source(g_source_info.source);
 
     if (SOURCE_HDZERO == g_source_info.source) {
-        progress_bar.start = 1;
+        progress_bar_begin(0);
         HDZero_open(hdzero_effective_bw());
         app_switch_to_hdzero(true);
     } else if (SOURCE_HDMI_IN == g_source_info.source) {

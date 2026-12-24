@@ -1,3 +1,4 @@
+#include <pthread.h>
 #include "ui/ui_main_menu.h"
 
 #include <stdio.h>
@@ -425,7 +426,7 @@ void main_menu_update() {
     delta_ms = now_ms;
 }
 
-void progress_bar_update() {
+static void progress_bar_update() {
     static uint8_t state = 0; // 0=idle, 1= in process
     static int frac = 0;      // tenths-of-a-percent carry for the fill rate
 
@@ -468,4 +469,30 @@ void progress_bar_update() {
         lv_bar_set_value(progress_bar.bar, progress_bar.val, LV_ANIM_OFF);
         lv_timer_handler();
     }
+}
+
+static pthread_mutex_t progress_bar_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+void progress_bar_lock(void) { pthread_mutex_lock(&progress_bar_mutex); }
+void progress_bar_unlock(void) { pthread_mutex_unlock(&progress_bar_mutex); }
+
+void progress_bar_begin(int step) {
+    progress_bar_lock();
+    progress_bar.step = step;
+    progress_bar.start = 1;
+    progress_bar_unlock();
+}
+
+void progress_bar_end(void) {
+    progress_bar_lock();
+    progress_bar.start = 0;
+    progress_bar_update(); // back to idle here, by the thread that owns LVGL
+    progress_bar_unlock();
+}
+
+void progress_bar_tick(void) {
+    progress_bar_lock();
+    if (progress_bar.start)
+        progress_bar_update();
+    progress_bar_unlock();
 }

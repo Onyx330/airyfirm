@@ -160,7 +160,7 @@ void page_osd_update_ui_elements() {
 
 static void open_element_pos_preview() {
     if (SOURCE_HDZERO == g_source_info.source) {
-        progress_bar.start = 1;
+        progress_bar_begin(0);
         HDZero_open(hdzero_effective_bw());
         app_switch_to_hdzero(true);
     } else if (SOURCE_HDMI_IN == g_source_info.source) {

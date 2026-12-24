@@ -71,6 +71,10 @@ int gif_cnt = 0;
 // state.
 static volatile bool g_boot_autoscan_running = false;
 
+#ifdef EMULATOR_BUILD
+FILE *airy_emu_trace; /* timing of every turn, for the stability tests */
+#endif
+
 static void *thread_autoscan(void *ptr) {
     g_boot_autoscan_running = true;
     for (;;) {
@@ -96,7 +100,7 @@ a_exit:
 }
 
 // In normal operation the version thread animates progress_bar (its 100ms
-// loop calls progress_bar_update, page_version.c), but start_running executes
+// loop calls progress_bar_tick, page_version.c), but start_running executes
 // before create_threads -- so a direct boot entry showed a frozen menu for
 // the 5-10s the source bring-up takes. Tick the bar from this short-lived
 // thread so Load from Boot shows the same loading animation (and the same
@@ -104,18 +108,16 @@ a_exit:
 // off as soon as the main loop starts.
 static void *thread_boot_progress(void *ptr) {
     while (progress_bar.start && !g_init_done) {
-        progress_bar_update();
+        progress_bar_tick();
         usleep(100000);
     }
-    if (!g_init_done)
-        progress_bar_update(); // run the bar's end-of-use cleanup tick
     pthread_exit(NULL);
     return NULL;
 }
 
 static void boot_progress_start(void) {
     pthread_t pid;
-    progress_bar.start = 1;
+    progress_bar_begin(0);
     if (pthread_create(&pid, NULL, thread_boot_progress, NULL) == 0)
         pthread_detach(pid);
 }
@@ -343,6 +345,8 @@ int main(int argc, char *argv[]) {
     /* AIRYFIRM stability: the longest turn of the UI loop (lvgl_mutex held),
      * logged every 10 s - a freeze or stutter shows here first. */
     const bool emu_dynamic = getenv("AIRY_CANOPY_EMU_FC_DYNAMIC") || getenv("AIRY_CANOPY_EMU_CHAOS");
+    if (getenv("AIRY_EMU_TRACE")) airy_emu_trace = fopen(getenv("AIRY_EMU_TRACE"), "w");
+    if (airy_emu_trace) setvbuf(airy_emu_trace, NULL, _IOLBF, 0);
     struct timespec loop_t0, loop_t1;
     double loop_max = 0, loop_sum = 0;
     unsigned loop_n = 0;
@@ -350,9 +354,13 @@ int main(int argc, char *argv[]) {
 #endif
     for (;;) {
 #ifdef EMULATOR_BUILD
+        struct timespec loop_tl;
         clock_gettime(CLOCK_MONOTONIC, &loop_t0);
 #endif
         pthread_mutex_lock(&lvgl_mutex);
+#ifdef EMULATOR_BUILD
+        clock_gettime(CLOCK_MONOTONIC, &loop_tl);
+#endif
         main_menu_update();
         airy_canopy_splash_update();
         rtc_persist_tick();
@@ -375,6 +383,14 @@ int main(int argc, char *argv[]) {
         clock_gettime(CLOCK_MONOTONIC, &loop_t1);
         {
             const double d = (loop_t1.tv_sec - loop_t0.tv_sec) * 1e3 + (loop_t1.tv_nsec - loop_t0.tv_nsec) / 1e6;
+            /* AIRY_EMU_TRACE: every turn, "L <epoch s> <wait for lvgl_mutex ms>
+             * <work ms>": a source switch blocks in the wait, the HUD in the work. */
+            if (airy_emu_trace) {
+                const double w = (loop_tl.tv_sec - loop_t0.tv_sec) * 1e3 + (loop_tl.tv_nsec - loop_t0.tv_nsec) / 1e6;
+                struct timespec now;
+                clock_gettime(CLOCK_REALTIME, &now);
+                fprintf(airy_emu_trace, "L %ld.%03ld %.2f %.2f\n", (long)now.tv_sec, now.tv_nsec / 1000000, w, d - w);
+            }
             if (d > loop_max) loop_max = d;
             loop_sum += d;
             loop_n++;

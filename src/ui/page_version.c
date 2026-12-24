@@ -1340,7 +1340,7 @@ void *thread_version(void *ptr) {
         }
 
         /// Progess bar
-        progress_bar_update();
+        progress_bar_tick();
 
         count++;
         usleep(100000);

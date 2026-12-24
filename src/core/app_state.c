@@ -72,7 +72,7 @@ void app_switch_to_menu() {
 
 void app_exit_menu() {
     if (SOURCE_HDZERO == g_source_info.source) {
-        progress_bar.start = 1;
+        progress_bar_begin(0);
         app_switch_to_hdzero(true);
     } else if (SOURCE_HDMI_IN == g_source_info.source) {
         app_switch_to_hdmi_in();
@@ -201,8 +201,11 @@ void app_switch_to_hdzero(bool is_default) {
     // With BW=Auto, tag the channel OSD "Detecting..." for the switch sequence
     // -- the bandwidth is still settling (the bw-reacquire watchdog corrects a
     // wrong guess after entry).
-    if (g_setting.source.hdzero_bw == SETTING_SOURCES_HDZERO_BW_BOTH)
+    if (g_setting.source.hdzero_bw == SETTING_SOURCES_HDZERO_BW_BOTH) {
+        progress_bar_lock(); // the loading bar may be drawing
         osd_detecting_show(true);
+        progress_bar_unlock();
+    }
 
     HDZero_open(hdzero_effective_bw());
     ch &= 0x7f;
@@ -210,7 +213,7 @@ void app_switch_to_hdzero(bool is_default) {
     DM6302_SetChannel(g_setting.source.hdzero_band, ch);
     DM5680_clear_vldflg();
     DM5680_req_vldflg();
-    progress_bar.start = 0;
+    progress_bar_end();
 
     const camera_video_t camera = camera_video_snapshot();
     LOGI("switch to bw:%d, band:%d, ch:%d, CAM_MODE=%d 4:3=%d", hdzero_effective_bw(), g_setting.source.hdzero_band, g_setting.scan.channel, camera.mode, camera.is_43);

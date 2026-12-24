@@ -62,7 +62,17 @@ void submenu_roller(uint8_t key);
 void submenu_roller_no_selection_change(uint8_t key);
 void submenu_click(void);
 void submenu_right_button(bool is_short);
-void progress_bar_update();
+// The loading bar is animated by a second thread while the thread that switches
+// the source blocks (holding lvgl_mutex, so the main loop does not render).
+// LVGL is not thread safe, so the two take turns: from progress_bar_begin() to
+// progress_bar_end() the switching thread leaves LVGL alone, except between
+// progress_bar_lock() and progress_bar_unlock(). progress_bar_end() waits for a
+// frame of the bar that is still being drawn and hides the bar.
+void progress_bar_begin(int step); // step: see progress_bar.step, 0 = normal
+void progress_bar_end(void);
+void progress_bar_lock(void);
+void progress_bar_unlock(void);
+void progress_bar_tick(void); // the animating thread, every ~100 ms
 
 #ifdef __cplusplus
 }

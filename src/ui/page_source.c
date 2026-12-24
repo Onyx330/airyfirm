@@ -305,7 +305,7 @@ static void page_source_select_hdzero() {
 #if defined(HDZBOXPRO) || defined(HDZGOGGLE2)
     disable_auto_protocol_detect();
 #endif
-    progress_bar.start = 1;
+    progress_bar_begin(0);
     // BW=Auto opens at the last-detected bandwidth -- as fast as Wide/Narrow,
     // no entry sweep. If the VTX is actually on the other bandwidth, the live
     // re-acquire watchdog (scan_core_hdz_bw_tick) corrects it within a couple
@@ -371,10 +371,10 @@ void page_source_select_auto_detect() {
     // Wide/Narrow entry is quick, so keep the default fill; otherwise the bar
     // only reaches ~half before video appears.
     statusbar_source_detecting(true);
-    progress_bar.step =
-        (g_setting.source.hdzero_bw == SETTING_SOURCES_HDZERO_BW_BOTH) ? 23 : 0;
-    progress_bar.start = 1;
+    progress_bar_begin((g_setting.source.hdzero_bw == SETTING_SOURCES_HDZERO_BW_BOTH) ? 23 : 0);
+    progress_bar_lock();
     lv_timer_handler();
+    progress_bar_unlock();
 
     // Power both radios for the probe. Use the resolved bandwidth (never the
     // "Both" sentinel); the probe below reads HDZ at this open bandwidth.
@@ -426,12 +426,12 @@ void page_source_select_auto_detect() {
                          g_setting.source.analog_channel, SETTING_INI);
             }
         }
+        // The HDZ landing ends the loading bar inside app_switch_to_hdzero;
+        // the analog path has to end it itself, before the switch draws.
+        progress_bar_end();
         app_switch_to_analog(0);
         app_state_push(APP_STATE_VIDEO);
         g_source_info.source = SOURCE_AV_MODULE;
-        // The HDZ landing ends the loading bar inside app_switch_to_hdzero;
-        // the analog path has to end it itself or it stays running.
-        progress_bar.start = 0;
     } else {
         // PROTOCOL_HDZ or PROTOCOL_NONE: default to HDZ. HDZero_open
         // already ran; app_switch_to_hdzero(true) tunes to current channel.

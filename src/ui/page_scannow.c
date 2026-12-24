@@ -1426,7 +1426,7 @@ static void page_scannow_on_click(uint8_t key, int sel) {
         // and app_switch_to_analog never clears the bar (only the HDZ path
         // does), so starting it for analog left it stuck on screen.
         if (!results_receiver_parked && res->protocol == PROTOCOL_HDZ)
-            progress_bar.start = 1;
+            progress_bar_begin(0);
         results_receiver_parked = false;
         app_state_push(APP_STATE_VIDEO);
         if (res->protocol == PROTOCOL_HDZ) {
