@@ -605,6 +605,20 @@ void (*roller_callback)(uint8_t key) = &tune_channel;
 void roller_up(void);
 void roller_down(void);
 
+// Runs the function assigned to a button (Input page), with lvgl_mutex held.
+// Toggling the DVR sleeps about 2 s for the record daemon (dvr_cmd) and uses no
+// LVGL: the lock is let go meanwhile, or the whole overlay freezes at every
+// press of the record button.
+static void run_button_callback(void (*callback)()) {
+    if (callback == &dvr_toggle) {
+        pthread_mutex_unlock(&lvgl_mutex);
+        dvr_toggle();
+        pthread_mutex_lock(&lvgl_mutex);
+    } else {
+        (*callback)();
+    }
+}
+
 void btn_press(void) // long press left key
 {
     if (g_init_done == 1 && airy_studio_input(AV3_BACK)) return;
@@ -628,7 +642,7 @@ void btn_press(void) // long press left key
             if (g_source_info.source == SOURCE_HDZERO) {
                 tune_channel(DIAL_KEY_PRESS);
             } else {
-                (*btn_press_callback)();
+                run_button_callback(btn_press_callback);
             }
 #elif defined HDZBOXPRO
             if (g_source_info.source == SOURCE_HDZERO) {
@@ -636,7 +650,7 @@ void btn_press(void) // long press left key
             } else if (g_source_info.source == SOURCE_AV_MODULE) {
                 tune_channel(DIAL_KEY_PRESS);
             } else {
-                (*btn_press_callback)();
+                run_button_callback(btn_press_callback);
             }
 
 #elif defined HDZGOGGLE2
@@ -645,11 +659,11 @@ void btn_press(void) // long press left key
             } else if (g_source_info.source == SOURCE_AV_MODULE) {
                 tune_channel(DIAL_KEY_PRESS);
             } else {
-                (*btn_press_callback)();
+                run_button_callback(btn_press_callback);
             }
 #endif
         } else {
-            (*btn_press_callback)();
+            run_button_callback(btn_press_callback);
         }
     } else if (g_app_state == APP_STATE_OSD_ELEMENT_PREV) {
         ui_osd_element_pos_cancel_and_hide();
@@ -683,7 +697,7 @@ void btn_click(void) // short press enter key
         if (tune_state == 2) {
             tune_channel_confirm();
         } else {
-            (*btn_click_callback)();
+            run_button_callback(btn_click_callback);
         }
         pthread_mutex_unlock(&lvgl_mutex);
         return;
@@ -787,9 +801,9 @@ void rbtn_click(right_button_t click_type) {
             break;
         case APP_STATE_VIDEO:
             if (click_type == RIGHT_CLICK) {
-                (*rbtn_click_callback)();
+                run_button_callback(rbtn_click_callback);
             } else if (click_type == RIGHT_LONG_PRESS) {
-                (*rbtn_press_callback)();
+                run_button_callback(rbtn_press_callback);
             } else if (click_type == RIGHT_DOUBLE_CLICK) {
                 // Presses buffered while a blocking source switch ran are
                 // replayed back-to-back, so the 250 ms short-click window in
@@ -801,7 +815,7 @@ void rbtn_click(right_button_t click_type) {
                 if (!source_switch_settling() ||
                     (rbtn_click_callback != &source_cycle &&
                      rbtn_click_callback != &source_toggle))
-                    (*rbtn_double_click_callback)();
+                    run_button_callback(rbtn_double_click_callback);
             }
             break;
         case APP_STATE_SLEEP:
