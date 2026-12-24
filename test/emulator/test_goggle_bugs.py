@@ -135,9 +135,13 @@ try:
             g = Goggle(name, airy); g.ready(); sel = g.menu_row(3, "Live Diagnostics")
             if sel != "On": g.key("d", after=.6)
             sel = re.findall(r"sel='(.*?)' text='Live Diagnostics'", g.text())[-1]; g.key("d", .9, 1.5); g.key("d", .9, 4)
-            pan = re.findall(r"AIRY V3 panel key=(\d+) x=(\d+) y=(\d+) w=(\d+) h=(\d+) title='(.*?)'", g.text()); p = g.pic("live"); ok = False
-            if pan:
-                x, y, w, h = map(int, pan[-1][1:5]); box = p[y:y + h, x:x + w]; ok = (abs(box - 30).max(axis=2) <= 2).mean() > .5 and (box.min(axis=2) > 200).mean() > .01
+            ok = False
+            for _ in range(6):          # it may just be moving clear of Betaflight's text: picture first, then where it is
+                p = g.pic("live"); pan = re.findall(r"AIRY V3 panel key=(\d+) x=(\d+) y=(\d+) w=(\d+) h=(\d+) title='(.*?)'", g.text())
+                if pan:
+                    x, y, w, h = map(int, pan[-1][1:5]); box = p[y:y + h, x:x + w]; ok = (abs(box - 30).max(axis=2) <= 2).mean() > .5 and (box.min(axis=2) > 200).mean() > .01
+                if ok: break
+                time.sleep(.7)
             check(sel == "On" and ok and pan[-1][5].startswith("V3 | "), "%s: Live Diagnostics On draws the V3 panel" % name, str(pan[-1:]))
             if name != "v3-saved":      # there the pilot's own V3 widgets are up too, on the same half black
                 check(int((abs(p[50:520] - 63).max(axis=2) <= 2).sum()) < 400, "%s: no V2 label (white on half black) on screen" % name)
