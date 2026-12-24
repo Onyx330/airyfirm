@@ -6,6 +6,7 @@
 #if defined(EMULATOR_BUILD) && defined(_WIN32)
 
 #include <dirent.h>
+#include <io.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +73,20 @@ int scandir(const char *dirp, struct dirent ***namelist,
         qsort(list, count, sizeof(*list), (int (*)(const void *, const void *))compar);
     *namelist = list;
     return (int)count;
+}
+
+// mingw has neither; used by dvr.c and sdcard.c.
+int fsync(int fd) {
+    return _commit(fd);
+}
+
+ssize_t pread(int fd, void *buf, size_t count, off_t offset) {
+    const __int64 before = _lseeki64(fd, 0, SEEK_CUR);
+    if (before < 0 || _lseeki64(fd, offset, SEEK_SET) < 0)
+        return -1;
+    const ssize_t got = _read(fd, buf, (unsigned int)count);
+    _lseeki64(fd, before, SEEK_SET); // pread leaves the file position alone
+    return got;
 }
 
 void sync(void) {
