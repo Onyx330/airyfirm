@@ -576,6 +576,7 @@ static void page_storage_post_bootup_action(void (*complete_callback)()) {
  * Main Menu page data structure, notice max is set to zero
  * in order to allow us to override default user input logic.
  */
+_Static_assert(ITEM_LIST_TOTAL <= MAX_PANELS, "page_storage has more rows than MAX_PANELS");
 page_pack_t pp_storage = {
     .p_arr = {
         .cur = 0,

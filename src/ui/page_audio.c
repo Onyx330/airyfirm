@@ -664,6 +664,7 @@ static void page_audio_on_click(uint8_t key, int sel) {
     }
 }
 
+_Static_assert(ROW_COUNT <= MAX_PANELS, "page_audio has more rows than MAX_PANELS");
 page_pack_t pp_audio = {
     .p_arr = {
         .cur = 0,

@@ -370,6 +370,7 @@ static void page_elrs_on_rbtn(bool is_short) {
     }
 }
 
+_Static_assert(POS_MAX <= MAX_PANELS, "page_elrs has more rows than MAX_PANELS");
 page_pack_t pp_elrs = {
     .p_arr = {
         .cur = 0,

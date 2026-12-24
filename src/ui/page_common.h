@@ -78,9 +78,10 @@ extern "C" {
 #define RIGHT_BUTTON_IMG "right_button.png"
 #define ALERT_IMG        "alert.png"
 
-// Must cover the largest settings page. The Record page currently has fourteen
-// rows, including its non-selectable note row.
-#define MAX_PANELS 14
+// Must cover the largest settings page: OSD has seventeen rows, Record fourteen.
+// The dial reads panel[row] without a check, so a page with more rows crashes
+// the goggle on the first extra one. Pages assert their row count against it.
+#define MAX_PANELS 18
 
 // Number of tracks in an LVGL grid descriptor array (excludes the
 // LV_GRID_TEMPLATE_LAST terminator). LVGL does not bounds-check grid cells:

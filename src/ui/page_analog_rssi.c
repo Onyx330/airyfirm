@@ -172,6 +172,7 @@ static void on_click(uint8_t key, int sel) {
 static void on_right_button(bool is_short) {
 }
 
+_Static_assert(ROW_COUNT <= MAX_PANELS, "page_analog_rssi has more rows than MAX_PANELS");
 page_pack_t pp_analog_rssi = {
     .p_arr = {
         .cur = 0,

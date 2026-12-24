@@ -601,6 +601,7 @@ static void page_source_exit() {
     in_sourcepage = false;
 }
 
+_Static_assert(ROW_COUNT <= MAX_PANELS, "page_source has more rows than MAX_PANELS");
 page_pack_t pp_source = {
     .p_arr = {
         .cur = 0,

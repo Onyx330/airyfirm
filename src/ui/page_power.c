@@ -425,6 +425,7 @@ static void page_power_on_click(uint8_t key, int sel) {
     }
 }
 
+_Static_assert(ROW_COUNT <= MAX_PANELS, "page_power has more rows than MAX_PANELS");
 page_pack_t pp_power = {
     .p_arr = {
         .cur = 0,
