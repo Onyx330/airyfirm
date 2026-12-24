@@ -61,12 +61,57 @@ static btn_group_t btn_group_airy_diag_detail;
 static btn_group_t btn_group_airy_diag_pos;
 static btn_group_t btn_group_airy_canopy_mode;
 static btn_group_t btn_group_airy_canopy_ratio;
+static btn_group_t btn_group_airy_canopy_hud;
+static btn_group_t btn_group_airy_canopy_boot;
+static lv_obj_t *label_airy_canopy;
+static lv_obj_t *osd_page;
+
+static void page_osd_load_values(void) {
+    // set ui values from settings
+    btn_group_set_sel(&btn_group_osd_orbit, g_setting.osd.orbit);
+    btn_group_set_sel(&btn_group_osd_mode, g_setting.osd.embedded_mode);
+    btn_group_set_sel(&btn_group_osd_startup_visibility, g_setting.osd.startup_visibility);
+    // With the Canopy none of the four is active; the next press is Freestyle.
+    const bool canopy = g_setting.airy.profile == AIRY_PROFILE_CANOPY;
+    btn_group_set_sel(&btn_group_airy_profile, canopy ? AIRY_PROFILE_CUSTOM : g_setting.airy.profile);
+    if (canopy) btn_group_set_sel(&btn_group_airy_profile, -1);
+    lv_label_set_text(label_airy_canopy, canopy ? "AIRY CANOPY profile: ACTIVE" : "AIRY CANOPY profile");
+    btn_group_set_sel(&btn_group_airy_diag, g_setting.airy.diag_enabled ? 1 : 0);
+    btn_group_set_sel(&btn_group_airy_diag_detail, g_setting.airy.diag_level);
+    btn_group_set_sel(&btn_group_airy_diag_pos, g_setting.airy.diag_pos);
+    btn_group_set_sel(&btn_group_airy_canopy_mode, g_setting.airy.canopy_hybrid ? 1 : 0);
+    btn_group_set_sel(&btn_group_airy_canopy_ratio, g_setting.airy.canopy_43 ? 0 : 1);
+    btn_group_set_sel(&btn_group_airy_canopy_hud, g_setting.airy.canopy_hud ? 1 : 0);
+    btn_group_set_sel(&btn_group_airy_canopy_boot, g_setting.airy.canopy_boot ? 1 : 0);
+}
+
+/* The page is taller than the screen. LVGL brings a selected row only just
+ * inside, flush with the edge, where the goggle's optics hide it: keep the
+ * neighbouring row in view too, the heading with the first row and the note
+ * with the last. */
+static void page_osd_show_row(int row) {
+    lv_obj_update_layout(osd_page);
+    lv_area_t view, r;
+    lv_obj_get_coords(osd_page, &view);
+    lv_obj_get_coords(pp_osd.p_arr.panel[row], &r);
+    /* LVGL draws DISP_OVERSCAN more lines than the panel has (the orbit). */
+    const lv_coord_t bottom = lv_disp_get_ver_res(NULL) - DISP_OVERSCAN - 1;
+    if (view.y2 > bottom) view.y2 = bottom;
+    const lv_coord_t margin = row_dsc[0] * 3 / 2;
+    const lv_coord_t end = lv_obj_get_scroll_top(osd_page) + lv_obj_get_scroll_bottom(osd_page);
+    lv_coord_t y = lv_obj_get_scroll_top(osd_page);
+    if (row == 0) y = 0;
+    else if (row == ROW_COUNT - 1) y = end;
+    else if (r.y1 - margin < view.y1) y -= view.y1 + margin - r.y1;
+    else if (r.y2 + margin > view.y2) y += r.y2 + margin - view.y2;
+    lv_obj_scroll_to_y(osd_page, y < 0 ? 0 : y > end ? end : y, LV_ANIM_OFF);
+}
 
 static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     char buf[640];
     lv_obj_t *page = lv_menu_page_create(parent, NULL);
-    /* Canopy adds rows beyond the 720p viewport. The shared dial selector
-     * calls lv_obj_scroll_to_view_recursive(), so let this page scroll. */
+    osd_page = page;
+    /* More rows than fit on the screen: the page scrolls (page_osd_show_row). */
     lv_obj_set_scroll_dir(page, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_size(page, UI_PAGE_VIEW_SIZE);
@@ -81,8 +126,13 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     lv_obj_t *cont = lv_obj_create(section);
     lv_obj_set_size(cont, UI_PAGE_VIEW_SIZE);
     lv_obj_set_pos(cont, 0, 0);
-    lv_obj_set_height(section, lv_obj_get_style_height(section, 0) + 4 * row_dsc[0]);
-    lv_obj_set_height(cont, lv_obj_get_style_height(cont, 0) + 4 * row_dsc[0]);
+    /* As tall as all the rows, however many there are. A fixed height here left
+     * the last row outside, and LVGL does not scroll at all to a row that the
+     * content has no room for. */
+    lv_coord_t rows_h = 2 * row_dsc[0];
+    for (int i = 0; i < GRID_DSC_TRACKS(row_dsc); i++) rows_h += row_dsc[i] + lv_obj_get_style_pad_row(cont, 0);
+    lv_obj_set_height(cont, rows_h);
+    lv_obj_set_height(section, LV_SIZE_CONTENT);
     lv_obj_set_layout(cont, LV_LAYOUT_GRID);
     lv_obj_clear_flag(cont, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_style(cont, &style_context, LV_PART_MAIN);
@@ -101,17 +151,17 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_btn_group_item(&btn_group_osd_startup_visibility, cont, 3, _lang("At Startup"), _lang("Show"), _lang("Hide"), _lang("Last"), "", ROW_OSD_STARTUP_VISIBILITY);
     // AIRYFIRM: goggle-native OSD profiles and live diagnostics.
     create_btn_group_item(&btn_group_airy_profile, cont, 4, "AIRY Profiles", "Freestyle", "Race", "Clean", "Custom", ROW_AIRY_PROFILE);
-    create_label_item(cont, "Edit Custom Profile", 1, ROW_AIRY_EDIT_CUSTOM, 1);
+    create_label_item(cont, "Edit Custom Profile", 1, ROW_AIRY_EDIT_CUSTOM, 2);
     create_btn_group_item(&btn_group_airy_diag, cont, 2, "Live Diagnostics", "Off", "On", "", "", ROW_AIRY_DIAG);
     create_btn_group_item(&btn_group_airy_diag_detail, cont, 3, "Diag Detail", "Compact", "Standard", "Advanced", "", ROW_AIRY_DIAG_DETAIL);
     create_btn_group_item(&btn_group_airy_diag_pos, cont, 4, "Diag Position", "Top L", "Top R", "Bottom L", "Bottom R", ROW_AIRY_DIAG_POS);
-    create_label_item(cont,"Diagnostics V3 / Layout",1,ROW_AIRY_STUDIO,1);
-    create_label_item(cont,"AIRY CANOPY profile",1,ROW_AIRY_CANOPY,1);
-    create_label_item(cont,"Canopy HUD toggle",1,ROW_AIRY_CANOPY_HUD,1);
+    create_label_item(cont,"Diagnostics V3 / Layout",1,ROW_AIRY_STUDIO,2); // 2 columns: in one it scrolled sideways
+    label_airy_canopy=create_label_item(cont,"AIRY CANOPY profile",1,ROW_AIRY_CANOPY,2);
+    create_btn_group_item(&btn_group_airy_canopy_hud,cont,2,"Canopy HUD","OFF","ON","","",ROW_AIRY_CANOPY_HUD);
     create_btn_group_item(&btn_group_airy_canopy_mode,cont,2,"Canopy Mode","Full","Hybrid","","",ROW_AIRY_CANOPY_MODE);
     create_btn_group_item(&btn_group_airy_canopy_ratio,cont,2,"Canopy Ratio","4:3","16:9","","",ROW_AIRY_CANOPY_RATIO);
-    create_label_item(cont,"Canopy widget editor",1,ROW_AIRY_CANOPY_LAYOUT,1);
-    create_label_item(cont,"Canopy boot toggle",1,ROW_AIRY_CANOPY_BOOT,1);
+    create_label_item(cont,"Canopy widget editor",1,ROW_AIRY_CANOPY_LAYOUT,2);
+    create_btn_group_item(&btn_group_airy_canopy_boot,cont,2,"Canopy Boot","OFF","ON","","",ROW_AIRY_CANOPY_BOOT);
     snprintf(buf, sizeof(buf), "< %s", _lang("Back"));
     create_label_item(cont, buf, 1, ROW_BACK, 1);
 
@@ -130,21 +180,8 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     lv_label_set_long_mode(label_user_hint, LV_LABEL_LONG_WRAP);
     lv_obj_set_grid_cell(label_user_hint, LV_GRID_ALIGN_START, 1, 4,
                          LV_GRID_ALIGN_START, ROW_USER_HINT, 2);
-    // AIRYFIRM: original note unchanged, pulled up/tightened to fit below the
-    // AIRY rows.
-    lv_obj_set_style_translate_y(label_user_hint, -row_dsc[0] / 2, 0);
-    lv_obj_set_style_text_line_space(label_user_hint, -2, 0);
 
-    // set ui values from settings
-    btn_group_set_sel(&btn_group_osd_orbit, g_setting.osd.orbit);
-    btn_group_set_sel(&btn_group_osd_mode, g_setting.osd.embedded_mode);
-    btn_group_set_sel(&btn_group_osd_startup_visibility, g_setting.osd.startup_visibility);
-    btn_group_set_sel(&btn_group_airy_profile, g_setting.airy.profile==AIRY_PROFILE_CANOPY?AIRY_PROFILE_CUSTOM:g_setting.airy.profile);
-    btn_group_set_sel(&btn_group_airy_diag, g_setting.airy.diag_enabled ? 1 : 0);
-    btn_group_set_sel(&btn_group_airy_diag_detail, g_setting.airy.diag_level);
-    btn_group_set_sel(&btn_group_airy_diag_pos, g_setting.airy.diag_pos);
-    btn_group_set_sel(&btn_group_airy_canopy_mode, g_setting.airy.canopy_hybrid ? 1 : 0);
-    btn_group_set_sel(&btn_group_airy_canopy_ratio, g_setting.airy.canopy_43 ? 0 : 1);
+    page_osd_load_values();
 
     // Set OSD orbit
     lvgl_screen_orbit(g_setting.osd.orbit > 0);
@@ -192,12 +229,14 @@ static void on_click(uint8_t key, int sel) {
     case ROW_AIRY_CANOPY:
         if (ini_putl(AIRY_INI_SECTION,"profile",AIRY_PROFILE_CANOPY,SETTING_INI)) {
             g_setting.airy.profile=AIRY_PROFILE_CANOPY;
+            page_osd_load_values();
             airy_diag_overlay_invalidate();
         }
         break;
     case ROW_AIRY_CANOPY_HUD:
         if (ini_putl(AIRY_INI_SECTION,"canopy_hud",!g_setting.airy.canopy_hud,SETTING_INI)) {
             g_setting.airy.canopy_hud=!g_setting.airy.canopy_hud;
+            btn_group_set_sel(&btn_group_airy_canopy_hud,g_setting.airy.canopy_hud?1:0);
             airy_diag_overlay_invalidate();
         }
         break;
@@ -221,12 +260,15 @@ static void on_click(uint8_t key, int sel) {
         airy_studio_open_canopy();
         break;
     case ROW_AIRY_CANOPY_BOOT:
-        if(ini_putl(AIRY_INI_SECTION,"canopy_boot",!g_setting.airy.canopy_boot,SETTING_INI))
+        if(ini_putl(AIRY_INI_SECTION,"canopy_boot",!g_setting.airy.canopy_boot,SETTING_INI)) {
             g_setting.airy.canopy_boot=!g_setting.airy.canopy_boot;
+            btn_group_set_sel(&btn_group_airy_canopy_boot,g_setting.airy.canopy_boot?1:0);
+        }
         break;
     case ROW_AIRY_PROFILE:
         btn_group_toggle_sel(&btn_group_airy_profile);
         airy_settings_put_profile(&g_setting.airy, btn_group_get_sel(&btn_group_airy_profile), SETTING_INI);
+        page_osd_load_values();
         LOGI("AIRY profile: %s", airy_profile_name(g_setting.airy.profile));
         break;
 
@@ -288,17 +330,26 @@ static void on_click(uint8_t key, int sel) {
     }
 }
 
+static void on_enter(void) {
+    page_osd_load_values(); // the element editor and the Canopy change some of them elsewhere
+    page_osd_show_row(0);
+}
+
+static void on_roller(uint8_t key) {
+    page_osd_show_row(pp_osd.p_arr.cur);
+}
+
 page_pack_t pp_osd = {
     .p_arr = {
         .cur = 0,
         .max = ROW_COUNT},
     .name = "OSD",
     .create = page_osd_create,
-    .enter = NULL,
+    .enter = on_enter,
     .exit = NULL,
     .on_created = NULL,
     .on_update = NULL,
-    .on_roller = NULL,
+    .on_roller = on_roller,
     .on_click = on_click,
     .on_right_button = NULL,
 };

@@ -84,6 +84,49 @@ static void deselect_menu_tab(page_pack_t *pp) {
     lv_obj_add_flag(pp->icon, LV_OBJ_FLAG_HIDDEN);
 }
 
+#ifdef EMULATOR_BUILD
+/* One line per dial step for test/emulator/test_menu_rows.py: the selected row,
+ * how much of it is really on screen after clipping by every parent, its text,
+ * whether that text fits, and which option carries the arrow. */
+static void audit_row(const page_pack_t *pp) {
+    if (!pp->p_arr.max || pp->p_arr.cur < 0 || pp->p_arr.cur >= pp->p_arr.max) return;
+    lv_obj_t *box = pp->p_arr.panel[pp->p_arr.cur], *cont = lv_obj_get_parent(box);
+    lv_obj_update_layout(box);
+    lv_area_t full, seen;
+    lv_obj_get_coords(box, &full);
+    seen = full;
+    const bool on = lv_obj_area_is_visible(box, &seen);
+    if (seen.y1 < full.y1) seen.y1 = full.y1; /* LVGL adds the outline and shadow */
+    if (seen.y2 > full.y2) seen.y2 = full.y2;
+    const int hidden = lv_obj_has_flag(box, LV_OBJ_FLAG_HIDDEN) ? 1 : 0;
+    char text[64] = "", sel[32] = "-";
+    int fits = 1, right = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(cont); i++) {
+        lv_obj_t *c = lv_obj_get_child(cont, i);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN) || c == box) continue;
+        lv_area_t a;
+        lv_obj_get_coords(c, &a);
+        const int mid = (a.y1 + a.y2) / 2;
+        if (mid < full.y1 || mid > full.y2) continue;
+        if (lv_obj_check_type(c, &lv_label_class)) {
+            if (!text[0]) snprintf(text, sizeof(text), "%s", lv_label_get_text(c));
+            lv_point_t p;
+            lv_txt_get_size(&p, lv_label_get_text(c), lv_obj_get_style_text_font(c, 0), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_RECOLOR);
+            if (p.x > lv_obj_get_content_width(c)) fits = 0;
+            if (a.x1 + p.x > right) right = a.x1 + p.x;
+        } else if (lv_obj_get_child_cnt(c) == 2 && lv_obj_check_type(lv_obj_get_child(c, 0), &lv_img_class)) {
+            lv_obj_t *l = lv_obj_get_child(lv_obj_get_child(c, 1), 0);
+            if (!l) continue;
+            lv_obj_get_coords(l, &a);
+            if (a.x2 > right) right = a.x2;
+            if (!lv_obj_has_flag(lv_obj_get_child(c, 0), LV_OBJ_FLAG_HIDDEN)) snprintf(sel, sizeof(sel), "%s", lv_label_get_text(l));
+        }
+    }
+    LOGI("MENU page='%s' row=%d/%d box=%d..%d seen=%d..%d hidden=%d fits=%d right=%d sel='%s' text='%s'", pp->name, pp->p_arr.cur,
+         pp->p_arr.max, full.y1, full.y2, on ? seen.y1 : -1, on ? seen.y2 : -1, hidden, fits, right, sel, text);
+}
+#endif
+
 void submenu_enter(void) {
     page_pack_t *pp = find_pp(lv_menu_get_cur_main_page(menu));
     if (!pp) {
@@ -103,6 +146,9 @@ void submenu_enter(void) {
         // if your page as a enter event handler, call it
         pp->enter();
     }
+#ifdef EMULATOR_BUILD
+    audit_row(pp);
+#endif
 }
 
 void submenu_right_button(bool is_short) {
@@ -149,6 +195,9 @@ void submenu_roller(uint8_t key) {
         // if your page as a roller event handler, call it
         pp->on_roller(key);
     }
+#ifdef EMULATOR_BUILD
+    audit_row(pp);
+#endif
 }
 
 // the submenu pages called on_roller event handler has to update
@@ -210,6 +259,9 @@ void submenu_click(void) {
         // if your page as a click event handler, call it
         pp->on_click(DIAL_KEY_CLICK, pp->p_arr.cur);
     }
+#ifdef EMULATOR_BUILD
+    audit_row(pp);
+#endif
 
     if (pp->p_arr.max && g_app_state != APP_STATE_WIFI) {
         // if we have selectable icons, check if we hit the back button
