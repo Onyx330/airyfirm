@@ -439,6 +439,10 @@ void airy_canopy_draw_layers(airy_canopy_surface_t *s, int width, int height, fl
     const bool bar_on = rec_on;
     const float bar_w = rec_on ? icons_w + rec_w : 0.0f;
     if (p->state[0] && bar_on) state_x += bar_w + 24;
+    /* The wing's surface ends at 320 (airy_canopy_wing_region): a word that
+     * would be cut there ("DISARM", "FAILSA" beside REC) begins further out. */
+    if (left && p->state[0] && state_x + state_width > 312)
+        state_x = fmaxf(312 - state_width, bar_on ? bar_w + 40 : 14);
     const float rec_b = !p->state[0] ? state_x - 8 + bar_w + 18 : state_x - 8 - 6;
     float rec_a = rec_b - bar_w - 18;
     if (rec_a < 0) rec_a = 0;

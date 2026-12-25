@@ -65,6 +65,15 @@ int main(int argc, char **argv) {
     if (!screen) return 1;
     airy_canopy_panel_t l, r;
     canopy_fixture(&l, &r);
+    if (getenv("CANOPY_AT")) {      /* what the BoxPro's wings say, not kestrel's fixture */
+        snprintf(l.rows[0].parts[2].text, sizeof(l.rows[0].parts[2].text), "ACRO"); l.rows[0].parts[0] = l.rows[0].parts[2]; l.rows[0].nparts = 1;
+        r.figures[0] = (airy_canopy_figure_t){true, true, "57", "km/h", 0, false, false};
+        r.tracks[0] = (airy_canopy_track_t){true, "RC LQ", 0.98f, 20, false, 0, 0, false, false};
+        r.tracks[1] = (airy_canopy_track_t){true, "DLQ", 7.0f / 8.0f, 12, true, 0, 0, false, false};
+        r.rows[0].nparts = r.rows[1].nparts = 0;
+        part(&r.rows[0], AIRY_CANOPY_PART_TEXT, "R1 5658MHz \xe2\x80\xa2 PWR 25 \xe2\x80\xa2 T4/8", 0, 0);
+        part(&r.rows[1], AIRY_CANOPY_PART_TEXT, "540p90", 0, 0);
+    }
     for (int side = 0; side < 2; side++) {
         const bool left = side == 0;
         if (strcmp(which, "both") && strcmp(which, left ? "left" : "right")) continue;

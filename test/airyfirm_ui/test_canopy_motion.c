@@ -59,7 +59,36 @@ static void one(int W, int H, bool left) {
     for (size_t i = 0; i < n; i++) assert(!o.pixels[i]);
     for (int i = 0; i < 4; i++) free(px[i]);
 }
+/* Every word Betaflight's warnings and the pack can put on the rail, beside REC
+ * and behind the longest reading: nothing of it ends at the surface's edge. */
+static void words(int W, int H, bool rec) {
+    static const char *const word[] = {"DISARMED", "FAILSAFE", "RX LOSS", "LAND NOW", "LOW BATT", "CRASH FLIP", "RSSI LOW", "RSNR LOW",
+        "RC LINK LOW", "CPU OVERLOAD", "BATT NOT FULL", "OVER CAP", "RESCUE N/A", "RESCUE OFF", "HEADFREE", "RC SMOOTHING"};
+    int x, y, w, h, cut = 0;
+    airy_canopy_wing_region(W, H, true, 1, &x, &y, &w, &h);
+    uint32_t *px = malloc((size_t)W * h * 4);
+    assert(px);
+    for (unsigned i = 0; i < sizeof(word) / sizeof(word[0]); i++) {
+        airy_canopy_panel_t p;
+        airy_canopy_panel_init(&p);
+        p.figures[0].shown = p.figures[0].known = p.figures[1].shown = p.figures[1].known = true;
+        strcpy(p.figures[0].value, "4.06"); strcpy(p.figures[0].unit, "V");
+        strcpy(p.figures[1].value, "128.8"); strcpy(p.figures[1].unit, "A");
+        p.recording = p.rec_dot = rec; strcpy(p.state, word[i]);
+        memset(px, 0, (size_t)W * h * 4);
+        airy_canopy_surface_t s = {0, y, W, h, px};     /* the whole width: what the wing's own surface would lose */
+        airy_canopy_draw_panel(&s, W, H, 1, true, &p, &airy_canopy_theme_airy);
+        int lost = 0;
+        for (int j = 0; j < h; j++) for (int k = w; k < W; k++) lost += px[j * W + k] != 0;
+        if (lost) { printf("%dx%d%s '%s': %d pixels cut\n", W, H, rec ? " REC" : "", word[i], lost); cut++; }
+    }
+    free(px);
+    assert(!cut);
+}
+
 int main(void) {
+    for (int rec = 0; rec < 2; rec++) { words(960, 720, rec); words(1280, 720, rec); }
+    puts("no word on the rail is cut: PASS");
     for (int left = 0; left < 2; left++) { one(960, 720, left); one(1280, 720, left); one(1440, 1080, left); }
     airy_canopy_hud_release();
     puts("Canopy entrance: PASS");
