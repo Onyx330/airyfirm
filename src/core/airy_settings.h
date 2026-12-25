@@ -57,7 +57,6 @@ typedef struct {
     bool canopy;
     bool canopy_boot;
     bool canopy_43;     /* wings on a centred 4:3 area (default) or on 16:9; the HUD only */
-    bool diag_v3; /* opt-in: retain the legacy overlay until layout is saved */
 } airy_setting_t;
 
 #define AIRY_DEFAULT_THEME AIRY_THEME_PURPLE
@@ -79,6 +78,11 @@ airy_diag_pos_t airy_diag_pos_from_long(long v);
  * HUD off, becomes Normal; the profile before it was not kept, so it is Custom
  * (every element's own Show setting). The old keys stay in the file; "osd_view"
  * decides once it is there.
+ *
+ * Diagnostics had a free layout of widgets (diag_v3 = 1 and [airy_v3]
+ * layout_<level>_<4:3>). Now it has one of four corners: diag_pos, which older
+ * files have as well. Where only the layout was ever chosen, the corner its
+ * widgets were in is taken. Those old keys stay in the file too.
  *
  * Load from / save to an ini file. A file without an [airy] section (an
  * original Ripples setting.ini) loads as the defaults, which keep the

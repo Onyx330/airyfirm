@@ -57,7 +57,12 @@ def osd_rows():
         opts = texts[1:1 + count]
         rows.append((label, opts))
     assert len(rows) >= 6, rows
-    return rows
+    # The four corners are on two lines of two, each option two columns wide
+    # (page_osd_create_corners): as the rows "Top" and "Bottom" of that shape.
+    corners = [r for r in rows if r[0] == "Diag Position"]
+    assert len(corners) == 1 and corners[0][1] == ["Top Left", "Top Right", "Bottom Left", "Bottom Right"], corners
+    rows.remove(corners[0])
+    return rows, corners[0]
 
 
 def problems(cols, rows, width):
@@ -79,10 +84,22 @@ def problems(cols, rows, width):
     return out
 
 
+def corner_problems(cols, row, width):
+    out = []
+    at = lambda c: sum(cols[:c]) + c * PAD_COLUMN + TEXT_OFFSET
+    if width(row[0]) + MIN_GAP > cols[1] + PAD_COLUMN + TEXT_OFFSET - ARROW_LEAD: out.append("label under the first arrow")
+    for i in (0, 2):
+        if at(2) + width(row[1][i]) + MIN_GAP > at(4) - ARROW_LEAD: out.append(f"'{row[1][i]}' under the next arrow")
+        if at(4) + width(row[1][i + 1]) + MIN_GAP > PAGE_RIGHT: out.append(f"'{row[1][i + 1]}' clipped")
+    return out
+
+
 def main():
     width = font_widths()
+    now, corners = osd_rows()
+    one_line = ("Diag Position", ["Top L", "Top R", "Bottom L", "Bottom R"])    # as it was in V0.6
     v06_rows = [(l.replace("Diag Detail", "Diagnostics Detail").replace("Diag Position", "Diagnostics Position"), o)
-                for l, o in osd_rows()]
+                for l, o in now + [one_line]]
     calib = problems([106, 152, 106, 100, 100, 100], v06_rows, width)
     assert "'Standard' under arrow of 'Advanced'" in calib, calib
     assert "'Bottom L' under arrow of 'Bottom R'" in calib, calib
@@ -91,8 +108,9 @@ def main():
     print("calibration: V0.6 template ->", calib)
     print("calibration: first V0.6.1 template ->", first)
 
-    cols, rows = boxpro_cols(), osd_rows()
-    found = problems(cols, rows, width)
+    cols, rows = boxpro_cols(), now
+    found = problems(cols, rows, width) + corner_problems(cols, corners, width)
+    assert problems(cols, [corners], width), "the full names would not fit on one line"
     print("BoxPro UI_OSD_COLS", cols, "rows", len(rows), "->", found or "no overlap, no clipping")
     if found:
         print("FAIL")

@@ -76,6 +76,14 @@ try:
         print("%-14s %2d of %2d rows selected, all checked" % (name, len(got), n), flush=True)
         if page == OSD:
             check(len(got) == n, "OSD: %d of %d rows reached" % (len(got), n)); check("Back" in got[n - 1]["text"], "OSD: the last row is not Back")
+            r = step("s")
+            while r["text"] != "Diag Position": r = step("s")
+            seen = []
+            for _ in range(4):
+                corner = ["Top Left", "Top Right", "Bottom Left", "Bottom Right"][ini("diag_pos")] if seen else None
+                check(corner in (None, r["sel"]), "Diag Position shows '%s', setting.ini says '%s'" % (r["sel"], corner)); seen.append(r["sel"]); shot("corner-" + r["sel"].replace(" ", "")); r = step("d")
+            check(sorted(seen) == ["Bottom Left", "Bottom Right", "Top Left", "Top Right"] and r["sel"] == seen[0], "Diag Position: four corners, no fifth: %s" % seen)
+            print("Diag Position  %s" % ", ".join(seen), flush=True)
             for text, k in (("OSD View", "osd_view"), ("Canopy Boot", "canopy_boot")):
                 on, off = ("Full Canopy", "Normal") if k == "osd_view" else ("ON", "OFF"); r = step("s")
                 while r["text"] != text: r = step("s")

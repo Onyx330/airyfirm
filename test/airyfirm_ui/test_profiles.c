@@ -210,6 +210,55 @@ static void test_old_canopy_files(void) {
     }
 }
 
+/* The free Diagnostics layout of older versions becomes one of four corners. */
+static void test_old_diag_layout(void) {
+    const char *ini = "test_profiles_diag.ini";
+#define W(on, x, y) #on "," #x "," #y ",240,0,128,0,1;"
+#define OFF6 W(0, 24, 72) W(0, 24, 72) W(0, 24, 72) W(0, 24, 72) W(0, 24, 72) W(0, 24, 72)
+    static const char tl[] = W(1, 24, 72) W(1, 24, 112) W(1, 24, 152) W(0, 900, 552) OFF6;
+    static const char tr[] = W(1, 1000, 72) W(1, 900, 112) W(0, 24, 552) W(0, 24, 552) OFF6;
+    static const char bl[] = W(1, 24, 500) W(1, 24, 540) W(1, 60, 300) W(0, 24, 72) OFF6;
+    static const char br[] = W(1, 1000, 500) W(1, 1000, 540) W(0, 24, 72) W(0, 24, 72) OFF6;
+    static const struct { const char *airy, *key, *layout; airy_diag_pos_t want; int level; } k[] = {
+        {"diag=1\ndiag_v3=1\n", "layout_0_0", tl, AIRY_DIAG_POS_TOP_LEFT, 0},
+        {"diag=1\ndiag_v3=1\n", "layout_0_0", tr, AIRY_DIAG_POS_TOP_RIGHT, 0},
+        {"diag=1\ndiag_v3=1\n", "layout_0_0", bl, AIRY_DIAG_POS_BOTTOM_LEFT, 0},
+        {"diag=1\ndiag_v3=1\ndiag_level=2\n", "layout_2_0", br, AIRY_DIAG_POS_BOTTOM_RIGHT, 2},
+        {"diag=1\ndiag_v3=1\n", "layout_0_1", bl, AIRY_DIAG_POS_TOP_RIGHT, 0},                /* the other ratio's: not in use */
+        {"diag=1\ndiag_v3=1\ndiag_pos=2\n", "layout_0_0", tr, AIRY_DIAG_POS_BOTTOM_LEFT, 0},  /* a corner was chosen: it stays */
+        {"diag=1\ndiag_v3=1\ndiag_pos=9\n", "layout_0_0", tl, AIRY_DIAG_POS_TOP_LEFT, 0},
+        {"diag=1\n", "layout_0_0", bl, AIRY_DIAG_POS_TOP_RIGHT, 0},                           /* the layout was never switched on */
+        {"diag_v3=1\n", "layout_0_0", "1,24,72", AIRY_DIAG_POS_TOP_RIGHT, 0},                 /* damaged: the default */
+        {"diag_v3=1\n", "layout_0_0", "99999999999999999999,1", AIRY_DIAG_POS_TOP_RIGHT, 0},
+        {"diag_v3=1\n", "layout_0_0", OFF6 OFF6, AIRY_DIAG_POS_TOP_RIGHT, 0},
+        {"diag_v3=1\n", "layout_0_0", "", AIRY_DIAG_POS_TOP_RIGHT, 0},
+    };
+    for (unsigned i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        FILE *f = fopen(ini, "w");
+        assert(f);
+        fprintf(f, "[osd]\nembedded_mode=1\n[airy]\n%s", k[i].airy);
+        fclose(f);
+        assert(ini_puts("airy_v3", k[i].key, k[i].layout, ini));    /* as the older version wrote it: in quotes, for the ';' */
+        airy_setting_t s;
+        airy_settings_load(&s, ini);
+        assert(s.diag_pos == k[i].want && (int)s.diag_level == k[i].level);
+        /* Reading changes nothing; a corner chosen now holds, the old keys stay. */
+        char kept[512];
+        assert(ini_getl("airy", "diag_pos", -1, ini) == (strstr(k[i].airy, "diag_pos=2") ? 2 : strstr(k[i].airy, "diag_pos=9") ? 9 : -1));
+        for (int p = 0; p < AIRY_DIAG_POS_COUNT; p++) {
+            assert(airy_settings_put_diag_pos(&s, p, ini));
+            airy_setting_t again;
+            airy_settings_load(&again, ini);
+            assert((int)again.diag_pos == p);
+        }
+        ini_gets("airy_v3", k[i].key, "", kept, sizeof(kept), ini);
+        assert(!strcmp(kept, k[i].layout));
+    }
+    remove(ini);
+#undef W
+#undef OFF6
+}
+
 static void test_invalid_stored_values(void) {
     write_file("[airy]\nprofile=7\ntheme=-3\ndiag=5\ndiag_level=9\ndiag_pos=4\ncanopy_hybrid=2\n[osd]\norbit=2\n");
     airy_setting_t s;
@@ -269,6 +318,7 @@ int main(void) {
     test_repeated_switching_is_stateless();
     test_migration_and_persistence();
     test_old_canopy_files();
+    test_old_diag_layout();
     test_invalid_stored_values();
     unlink(ini);
     puts("test_profiles: all checks passed");

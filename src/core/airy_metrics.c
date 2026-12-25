@@ -10,7 +10,7 @@
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static airy_metrics_t data = {.signal.previous = -1, .lock.previous = -1,
-    .system = {.display_fps = -1, .encode_fps = -1, .encode_mbps = -1}};
+    .system = {.display_fps = -1, .soc_decic = -1}};
 static atomic_bool enabled, video_enabled;
 static uint64_t last_osd_count;
 
@@ -31,6 +31,8 @@ void airy_metrics_sensor(int t,int fan,int mv,int thermal) {
         if(data.sensor_at && now>data.sensor_at && data.temperature!=-1)
             data.temperature_trend=100.0*(t-data.temperature)/(now-data.sensor_at); /* C/s */
     }
+    /* Below 0.5 V is no supply reading, but a missing sensor (as on USB). */
+    if(mv>500 && (!data.input_mv_low || mv<data.input_mv_low)) data.input_mv_low=mv;
     data.temperature=t; data.fan=fan; data.input_mv=mv; data.thermal=thermal; data.sensor_at=now;
     pthread_mutex_unlock(&mutex);
 }
@@ -146,6 +148,16 @@ void airy_rssi_stats(const airy_metrics_t *m,int ant,uint64_t now,int *lo,double
     }
     if(*n) *avg/=*n;
 }
+int airy_quality_low(const airy_metrics_t *m,int which,uint64_t now) {
+    int lo=-1;
+    for(unsigned i=0;i<m->count;i++) {
+        const airy_history_t *h=&m->history[i];
+        const int v=which==2?h->vlq:which==0||which==1?h->dlq[which]:-1;
+        if(now<h->at || now-h->at>10000 || v<0) continue;
+        if(lo<0 || v<lo) lo=v;
+    }
+    return lo;
+}
 bool airy_cpu_delta(uint64_t total,uint64_t idle,uint64_t pt,uint64_t pi,double *p) {
     if(total<=pt || idle<pi || idle-pi>total-pt) return false;
     *p=100.0*(double)((total-pt)-(idle-pi))/(double)(total-pt); return true;
@@ -157,27 +169,37 @@ static bool read_file(const char *path,char *out,size_t n) {
     size_t got=fread(out,1,n-1,f); fclose(f); out[got]=0;
     return got>0;
 }
-/* The emulator has neither counter: only a test may name a file for each. */
+/* The emulator has no such counter: only a test may name a file for it. */
 static void read_video(airy_system_t *s) {
     static uint64_t frames0,at0;
 #ifdef EMULATOR_BUILD
-    const char *disp=getenv("AIRY_EMU_DISP_SYS"),*enc=getenv("AIRY_EMU_ENCSTAT");
+    const char *disp=getenv("AIRY_EMU_DISP_SYS");
 #else
-    const char *disp=AIRY_DISP_SYS,*enc=AIRY_ENCSTAT;
+    const char *disp=AIRY_DISP_SYS;
 #endif
     static char text[4097];
-    uint64_t frames,at=0; double fps,mbps;
-    s->display_fps=s->encode_fps=s->encode_mbps=-1;
+    uint64_t frames;
+    s->display_fps=-1;
     if(!atomic_load(&video_enabled)) { at0=0; return; }
     if(read_file(disp,text,sizeof(text)) && airy_disp_parse(text,&frames)) {
         const uint64_t now=airy_mono_ms();
         s->display_fps=airy_rate(frames0,at0,frames,now);
         frames0=frames; at0=now;
     } else at0=0;
-    if(read_file(enc,text,sizeof(text)) && airy_encstat_parse(text,&at,&fps,&mbps) &&
-       airy_mono_ms()>=at && airy_mono_ms()-at<=2500) {
-        s->encode_fps=fps; s->encode_mbps=mbps;
-    }
+}
+/* The SoC's own sensor, from Linux' thermal class: N/A where the kernel has none. */
+static void read_soc_temp(airy_system_t *s) {
+#ifdef EMULATOR_BUILD
+    const char *dir=getenv("AIRY_EMU_THERMAL");
+#else
+    const char *dir="/sys/class/thermal/thermal_zone0";
+#endif
+    char path[160],type[64],temp[32];
+    s->soc_decic=-1;
+    if(!dir || !atomic_load(&video_enabled)) return;
+    snprintf(path,sizeof(path),"%s/type",dir); if(!read_file(path,type,sizeof(type))) return;
+    snprintf(path,sizeof(path),"%s/temp",dir); if(!read_file(path,temp,sizeof(temp))) return;
+    s->soc_decic=airy_soc_temp_parse(type,temp);
 }
 /* Only this worker reads procfs/sysfs. Never holds the snapshot mutex during I/O. */
 static void *system_worker(void *unused) {
@@ -190,6 +212,7 @@ static void *system_worker(void *unused) {
             .mem_total=-1,.mem_available=-1,.rss=-1,.threads=-1,.cpu_khz=-1,.process_uptime=-1};
         s.at=airy_mono_ms();
         read_video(&s);
+        read_soc_temp(&s);
 #if defined(__linux__) && !defined(EMULATOR_BUILD)
         FILE *f=fopen("/proc/stat","r");
         unsigned long long u,n,sy,id,wa,irq,soft,steal;

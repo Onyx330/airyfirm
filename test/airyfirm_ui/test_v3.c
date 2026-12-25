@@ -1,7 +1,6 @@
 #include "core/airy_metrics.h"
 #include "core/airy_v3_format.h"
 #include "core/airy_video_stats.h"
-#include "core/airy_layout.h"
 #include "core/airy_canopy_layout.h"
 #include <assert.h>
 #include <stdio.h>
@@ -44,21 +43,6 @@ static void metrics(void) {
     airy_metrics_osd(0); airy_metrics_osd(1); airy_metrics_osd(2); airy_metrics_snapshot(&m);
     assert(m.osd_ok==1 && m.osd_crc_errors==1 && m.osd_length_errors==1);
 }
-static void layout(void) {
-    char path[256]; const char *tmp=getenv("TMPDIR"); if(!tmp) tmp=".";
-    snprintf(path,sizeof(path),"%s/airy-v3-test-%lu.ini",tmp,(unsigned long)airy_mono_ms());
-    airy_layout_t a,b;
-    for(int level=0;level<3;level++) for(int r=0;r<2;r++) {
-        airy_layout_default(&a,level,r); a.widget[2].x=300+level*10; a.widget[2].font=2;
-        assert(airy_layout_save(&a,level,r,path)); airy_layout_load(&b,level,r,path); assert(memcmp(&a,&b,sizeof(a))==0);
-    }
-    airy_widget_t w={1,-300,9999,9999,99,-1,99,1}; airy_layout_clamp(&w,true);
-    assert(w.x>=168 && w.x+w.width<=1112 && w.y+72<=712 && w.opacity==0 && w.font==2);
-    ini_puts("airy_v3","layout_0_0","9999999999999999999999999999999999999",path);
-    airy_layout_load(&a,0,false,path); airy_layout_default(&b,0,false); assert(!memcmp(&a,&b,sizeof(a)));
-    assert(!airy_layout_save(&a,0,0,"/nonexistent/airy.ini"));
-    remove(path);
-}
 static void canopy_layout(void) {
     char path[256]; const char *tmp=getenv("TMPDIR"); if(!tmp) tmp=".";
     snprintf(path,sizeof(path),"%s/airy-canopy-test-%lu.ini",tmp,(unsigned long)airy_mono_ms());
@@ -90,8 +74,6 @@ static void format(void) {
             for(size_t n=1;n<80;n++) { char b[81]; memset(b,0x55,sizeof(b)); airy_v3_page(tab,p,&s,&m,100,b,n); assert(b[n-1]==0 || strlen(b)<n); assert(b[n]==0x55); }
         }
     }
-    airy_v3_widget(AW_RX,&s,&m,100,out,sizeof(out)); assert(!strcmp(out,"LIVE RX Mbps: N/A"));
-    airy_v3_widget(AW_FPS,&s,&m,100,out,sizeof(out)); assert(!strcmp(out,"VI FPS: N/A"));
     puts("V3: transitions, stale data, mapping, ring, CPU, persistence, bounds, N/A PASS");
 }
 /* Text laid out as disp_sys_show prints it (strings of mkapp/app/ko/disp.ko). */
@@ -104,22 +86,53 @@ static void video_rates(void) {
     assert(airy_rate(100,1000,190,2000)==90 && airy_rate(0,0,90,1000)==-1);       /* no first sample */
     assert(airy_rate(100,1000,90,2000)==-1 && airy_rate(1,2000,9,1000)==-1);      /* restarted, clock stepped */
     assert(airy_rate(1,1000,9,1100)==-1 && airy_rate(1,1000,9,9000)==-1);         /* too short, too old */
-    airy_encstat_t e={0}; char line[96]; uint64_t at; double fps,mbps; unsigned lines=0;
-    for(unsigned i=0;i<=270;i++) if(airy_encstat_frame(&e,47222,5000+i*1000/90,line,sizeof(line))) {
-        lines++; assert(airy_encstat_parse(line,&at,&fps,&mbps));
-        assert(fps>89 && fps<91 && mbps>33 && mbps<35 && at>=6000);
-    }
-    assert(lines==3);
-    assert(!airy_encstat_parse("",&at,&fps,&mbps) && !airy_encstat_parse("1 2 3",&at,&fps,&mbps));
-    assert(!airy_encstat_parse("6000 90 4250000 100",&at,&fps,&mbps)); /* cut short: 100 of 1000 */
-    assert(!airy_encstat_parse("6000 90 4250000 0\n",&at,&fps,&mbps));
+    /* The SoC's own sensor: millidegrees, or whole degrees of a vendor kernel. */
+    assert(airy_soc_temp_parse("cpu_thermal_zone\n","53210\n")==532 && airy_soc_temp_parse("cpu-thermal\n","53\n")==530);
+    assert(airy_soc_temp_parse("ddr_thermal\n","53210\n")==-1 && airy_soc_temp_parse("cpu\n","")==-1 && airy_soc_temp_parse("cpu","5x")==-1);
+    assert(airy_soc_temp_parse("cpu","0\n")==-1 && airy_soc_temp_parse("cpu","-5000\n")==-1 && airy_soc_temp_parse("cpu","999\n")==-1);
     /* On screen: a rate only when it is fresh, N/A otherwise. */
     airy_diag_snapshot_t s; airy_diag_snapshot_init(&s); airy_metrics_t m={0}; char out[1536];
-    m.system.at=9000; m.system.display_fps=59.94; m.system.encode_fps=-1; m.system.encode_mbps=-1;
-    airy_v3_page(2,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"OSD Output FPS: 59.9") && strstr(out,"DVR Encode FPS: N/A (not recording)"));
+    m.system.at=9000; m.system.display_fps=59.94; m.system.soc_decic=-1;
+    airy_v3_page(2,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"OSD Output FPS: 59.9"));
+    airy_v3_page(5,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"SoC TEMP N/A"));
+    m.system.soc_decic=532;
+    airy_v3_page(5,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"SoC 53.2 C"));
     airy_v3_page(2,0,&s,&m,99000,out,sizeof(out)); assert(strstr(out,"OSD Output FPS: N/A"));
-    m.system.encode_fps=89.9; m.system.encode_mbps=34;
-    airy_v3_page(5,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"Encode FPS: 89.9") && strstr(out,"DVR Encode Mbps: 34.0 (file)"));
-    puts("V3: measured display and encoder rates PASS");
+    airy_v3_page(5,0,&s,&m,99000,out,sizeof(out)); assert(strstr(out,"SoC TEMP N/A"));
+    puts("V3: measured display rate and SoC temperature PASS");
 }
-int main(void) { video_rates(); transitions(); metrics(); layout(); canopy_layout(); format(); return 0; }
+static bool any(const airy_diag_snapshot_t *s,const airy_metrics_t *m,uint64_t now,const char *what) {
+    char out[1536];
+    for(int tab=0;tab<AIRY_TABS;tab++) for(int p=0;p<2;p++) { airy_v3_page(tab,p,s,m,now,out,sizeof(out)); if(strstr(out,what)) return true; }
+    return false;
+}
+/* All readings there, while it records: nothing of the recorder on any page,
+ * no bitrate and no latency number, and what is known is what was put in. */
+static void contents(void) {
+    static airy_metrics_t m; memset(&m,0,sizeof(m)); const uint64_t now=500000; char out[1536];
+    airy_diag_snapshot_t s; airy_diag_snapshot_init(&s);
+    s.source=AIRY_SRC_HDZERO; s.rec_active=true; strcpy(s.channel,"R1"); s.channel_mhz=5658; s.bw_narrow=0;
+    s.cam_reported=true; s.cam_mode=3; s.vtx_temp_raw=0x84; s.goggle_temp_decic=415; s.input_mv=7920; s.input_cells=2; s.fan_level=5; s.fan_auto=true;
+    m.sampled_at=m.config_at=m.sensor_at=m.osd_at=m.osd_rate_at=now-100; m.osd_rate=18; memcpy(m.fc,"BTFL",5); m.temperature=415; m.temperature_peak=430; m.input_mv_low=7610;
+    for(int i=0;i<2;i++) { m.rx[i]=(airy_rx_t){.rssi={81,79},.dlq=7+i,.status=(uint8_t)!i,.valid=1,.version=3}; m.rx[i].rssi_at=m.rx[i].valid_at=m.rx[i].version_at=m.rx[i].vtx_at=now-100; }
+    for(int i=0;i<30;i++) m.history[i]=(airy_history_t){.at=now-100-(29-i)*250,.rssi={81,79,70,66},.dlq={i==20?2:7,8},.vlq=i==22?3:8,.valid=1,.lock=1};
+    m.history[30]=(airy_history_t){.at=now-11000,.rssi={1,1,1,1},.dlq={0,0},.vlq=0,.valid=1,.lock=1};
+    m.head=30; m.count=31;
+    m.system=(airy_system_t){.available=true,.cpu=23.1,.process_cpu=12,.load=.5,.uptime=60,.process_uptime=50,.mem_total=120000,.mem_available=60000,.rss=30000,.threads=20,.cpu_khz=1200000,.at=now-100,.display_fps=59.9,.soc_decic=530};
+    static const char *const never[]={"DVR","REC","Record","Encode","ncode"," SD ","\nSD","WRITE","Mux","bitrate","MB/s","VI "};
+    for(unsigned i=0;i<sizeof(never)/sizeof(never[0]);i++) assert(!any(&s,&m,now,never[i]));
+    airy_v3_page(0,0,&s,&m,now,out,sizeof(out));
+    assert(strstr(out,"LIVE RX Mbps: N/A\n") && strstr(out,"LIVE LATENCY ms: N/A\n") && strstr(out,"Video 540p90 16:9 (reported)") && strstr(out,"DLQ R0 7 R1 8") && strstr(out,"VLQ 8/8"));
+    assert(strstr(out,"LATENCY LOCK ON") && strstr(out,"INPUT 7.92 V | 2S 3.96 V") && strstr(out,"BOX  41.5 C") && strstr(out,"CPU  23.1%"));
+    airy_v3_page(1,1,&s,&m,now,out,sizeof(out)); assert(strstr(out,"R0 video OK YES") && strstr(out,"R1 video OK NO") && strstr(out,"R0 valid 1 | DLQ 7/8"));
+    airy_v3_page(3,0,&s,&m,now,out,sizeof(out)); assert(strstr(out,"10s lowest DLQ R0 2 R1 8") && strstr(out,"10s lowest VLQ 3"));   /* 11 s ago does not count */
+    airy_v3_page(5,0,&s,&m,now,out,sizeof(out)); assert(strstr(out,"VTX TEMP level 4/8") && strstr(out,"Fan command 5 /10 | AUTO") && strstr(out,"INPUT lowest 7.61 V") && strstr(out,"BOX peak 43.0 C"));
+    /* Every number of the link goes when it is old, and with the source. */
+    airy_v3_page(0,0,&s,&m,now+5000,out,sizeof(out)); assert(strstr(out,"DLQ R0 N/A R1 N/A") && strstr(out,"VLQ N/A\n") && strstr(out,"LATENCY LOCK N/A") && strstr(out,"Video N/A") && strstr(out,"CPU N/A"));
+    airy_v3_page(3,0,&s,&m,now+5000,out,sizeof(out)); assert(strstr(out,"10s lowest VLQ N/A"));
+    s.source=AIRY_SRC_ANALOG; airy_v3_page(1,1,&s,&m,now,out,sizeof(out)); assert(strstr(out,"R0 video OK N/A") && strstr(out,"R0 valid N/A"));
+    /* A mode nobody reported is not one (AF-08). */
+    s.source=AIRY_SRC_HDZERO; s.cam_reported=false; assert(!any(&s,&m,now,"540p90"));
+    puts("V3: seven pages, nothing of the recorder, no invented numbers PASS");
+}
+int main(void) { video_rates(); transitions(); metrics(); canopy_layout(); format(); contents(); return 0; }

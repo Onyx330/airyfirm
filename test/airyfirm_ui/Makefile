@@ -15,7 +15,7 @@ test_themes: test_themes.c ../../src/ui/airy_theme.c
 test_diag: test_diag.c ../../src/core/airy_diag.c
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@
 
-test_v3: test_v3.c ../../src/core/airy_metrics.c ../../src/core/airy_layout.c ../../src/core/airy_canopy_layout.c ../../src/core/airy_v3_format.c ../../src/core/airy_diag.c ../../lib/minIni/src/minIni.c
+test_v3: test_v3.c ../../src/core/airy_metrics.c ../../src/core/airy_canopy_layout.c ../../src/core/airy_v3_format.c ../../src/core/airy_diag.c ../../lib/minIni/src/minIni.c
 	$(CC) $(CFLAGS) -Wno-sign-compare $(INCLUDES) $^ -pthread -o $@
 
 CANOPY_SRC := ../../src/core/airy_canopy_projection.c ../../src/core/airy_canopy_raster.c \

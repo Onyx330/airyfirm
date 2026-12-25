@@ -1,6 +1,5 @@
 #include "airy_diag_studio.h"
 #include "core/airy_metrics.h"
-#include "core/airy_layout.h"
 #include "core/airy_canopy_layout.h"
 #include "core/airy_v3_format.h"
 #include "core/airy_fc_mask.h"
@@ -19,24 +18,31 @@
 #include <string.h>
 #include <pthread.h>
 
+/* Diagnostics V3: a panel of seven pages in one of the picture's four corners,
+ * read only beside the flight (Live Diagnostics), or with the dial (OSD >
+ * Diagnostics Pages). The Canopy's editor uses the same panel. */
 typedef struct {
-    lv_obj_t *widget[AIRY_WIDGETS],*panel,*title,*body,*help,*chart;
+    lv_obj_t *panel,*title,*body,*help,*chart;
     lv_chart_series_t *series[4];
     /* The fitted panel: which view it was fitted for, and the inner width and
      * body height reached so far in that view. */
     int key,w,h;
 } studio_layer_t;
 static studio_layer_t layers[2];
-static airy_layout_t saved[3][2],draft;
 static airy_canopy_layout_t canopy_saved[2],canopy_draft;
-static bool active,editing,adjusting,full,multi,collapsed,canopy_mode;
-static int level,ratio,tab,page,field,selected,window=10,step=4;
-static int live_tab;          /* the tab the live (read-only) panel shows: the last one opened */
-static bool live_placed[2];
-static int live_x[2],live_y[2];
+static bool active,adjusting,canopy_mode;
+static int ratio,tab,view,field,selected,window=10,step=4;
+static int live_tab;          /* the page the live (read-only) panel shows: the last one opened */
+static bool placed[2];
+static int placed_x[2],placed_y[2];
 static const char *message="";
-static const char *const fields[]={"Widget","Visible","X","Y","Width","Text size","Opacity","Theme","Background","Align","Move group X","Move group Y","Step","Mode","Reset layout","Save","Cancel"};
-#define NFIELDS ((int)(sizeof(fields)/sizeof(fields[0])))
+enum { F_PANEL,F_VISIBLE,F_X,F_Y,F_WIDTH,F_TEXT,F_OPACITY,F_GROUND,F_STEP,F_RESET,F_SAVE,F_CANCEL,NFIELDS };
+static const char *const fields[NFIELDS]={"Widget","Visible","X","Y","Width","Text size","Opacity","Background","Step","Reset layout","Save","Cancel"};
+/* The views of a page: Enter goes to the next. The history is there where a
+ * chart has something to draw. */
+enum { V_DETAIL1,V_DETAIL2,V_FULL,V_HIST10,V_HIST30,V_HIST60,NVIEWS };
+static const char *const views[NVIEWS]={"DETAIL 1","DETAIL 2","FULL DETAIL","HISTORY 10s","HISTORY 30s","HISTORY 60s"};
+static bool has_chart(int t) { return t==1 || t==3; }
 
 static void label_text(lv_obj_t *o,const char *s) { if(strcmp(lv_label_get_text(o),s)) lv_label_set_text(o,s); }
 static const lv_font_t *font(int scale,int fhd) {
@@ -66,9 +72,8 @@ static lv_point_t text_size(lv_obj_t *o,int max) {
 }
 /* The panel is exactly as large as what the view shows. Within one view it only
  * grows, so a figure gaining or losing a digit does not make it jump; another
- * view starts from its own size. The right edge stays put: the edge of a 4:3
- * picture, or of the 16:9 screen. Sizes are for 1280x720, x1.5 on 1080p. */
-#define PANEL_TOP 72
+ * view starts from its own size. The chosen corner stays put (airy_diag_place).
+ * Sizes are for 1280x720, x1.5 on 1080p. */
 #define PANEL_PAD 6
 static void panel_size(studio_layer_t *v,int fhd,int key,bool large,int chart_h,int *out_w,int *out_h) {
     const int k=fhd?3:2, gap=4*k/2, edge=PANEL_PAD*k/2+1, max=(large?700:470)*k/2;
@@ -103,11 +108,6 @@ static void panel_at(studio_layer_t *v,int key,int x,int y,int w,int h) {
 #endif
     (void)key;
 }
-static void panel_fit(studio_layer_t *v,int fhd,int key,bool narrow,bool large,int chart_h) {
-    const int k=fhd?3:2; int w,h;
-    panel_size(v,fhd,key,large,chart_h,&w,&h);
-    panel_at(v,key,(narrow?1112:1264)*k/2-w,PANEL_TOP*k/2,w,h);
-}
 /* The Canopy's editor lays the same objects out by itself. */
 static void panel_reset(void) {
     for(int i=0;i<2;i++) if(layers[i].panel) {
@@ -116,21 +116,13 @@ static void panel_reset(void) {
         show(layers[i].body,true); show(layers[i].help,true);
     }
 }
-void airy_studio_replace(void) { live_placed[0]=live_placed[1]=false; }
+void airy_studio_replace(void) { placed[0]=placed[1]=false; }
 void airy_studio_init(lv_obj_t *hd,lv_obj_t *fhd) {
-    for(int l=0;l<3;l++) for(int r=0;r<2;r++) airy_layout_load(&saved[l][r],l,r,SETTING_INI);
     for(int r=0;r<2;r++) airy_canopy_layout_load(&canopy_saved[r],r,SETTING_INI);
     lv_obj_t *parent[]={hd,fhd};
     for(int i=0;i<2;i++) {
         if(!parent[i]) continue;
         studio_layer_t *v=&layers[i];
-        for(int j=0;j<AIRY_WIDGETS;j++) {
-            v->widget[j]=lv_label_create(parent[i]);
-            lv_obj_set_style_text_color(v->widget[j],lv_color_white(),0);
-            lv_obj_set_style_pad_all(v->widget[j],4,0);
-            lv_label_set_long_mode(v->widget[j],LV_LABEL_LONG_WRAP);
-            lv_obj_add_flag(v->widget[j],LV_OBJ_FLAG_HIDDEN);
-        }
         v->panel=lv_obj_create(parent[i]);
         /* Opaque 30,30,30: the goggle has no alpha, its key is 127,127,127, and
          * the 16 steps from here to white text pass it at 120 and 135. At the
@@ -172,110 +164,64 @@ const airy_canopy_layout_t *airy_studio_canopy_layout(bool ratio43) {
 void airy_studio_hide(void) {
     for(int i=0;i<2;i++) if(layers[i].panel) {
         show(layers[i].panel,false);
-        for(int j=0;j<AIRY_WIDGETS;j++) show(layers[i].widget[j],false);
     }
 }
 void airy_studio_open(void) {
     canopy_mode=false;
-    level=g_setting.airy.diag_level; ratio=g_setting.osd.embedded_mode==EMBEDDED_4x3;
-    draft=saved[level][ratio]; active=true; editing=false; adjusting=false;
-    tab=page=field=selected=0; full=multi=collapsed=false; message="";
+    active=true; tab=live_tab; view=V_DETAIL1; message="";
     panel_reset();
     airy_diag_overlay_invalidate();
 }
 void airy_studio_open_canopy(void) {
     ratio=airy_canopy_ratio43();
     canopy_draft=canopy_saved[ratio];
-    canopy_mode=true; active=true; editing=true; adjusting=false;
+    canopy_mode=true; active=true; adjusting=false;
     field=selected=0; step=4; message="";
     panel_reset();
     airy_diag_overlay_invalidate();
 }
 static void adjust(int d) {
-    if(canopy_mode) {
-        airy_widget_t *w=&canopy_draft.panel[selected];
-        switch(field) {
-        case 0: selected=1-selected; break;
-        case 1: w->enabled=!w->enabled; break;
-        case 2: w->x+=d*step; break;
-        case 3: w->y+=d*step; break;
-        case 4: w->width+=d*8; break;
-        case 5: w->font+=d; break;
-        case 6: w->opacity+=d*16; break;
-        case 8: w->background=!w->background; break;
-        case 12: step=step==4?20:4; break;
-        }
-        airy_canopy_layout_clamp(w);
-        return;
-    }
-    airy_widget_t *w=&draft.widget[selected];
+    airy_widget_t *w=&canopy_draft.panel[selected];
     switch(field) {
-    case 0: selected=(selected+d+AIRY_WIDGETS)%AIRY_WIDGETS; break;
-    case 1: w->enabled=!w->enabled; break;
-    case 2: w->x+=d*step; break;
-    case 3: w->y+=d*step; break;
-    case 4: w->width+=d*8; break;
-    case 5: w->font+=d; break;
-    case 6: w->opacity+=d*16; break;
-    case 7: w->theme+=d; break;
-    case 8: w->background=!w->background; break;
-    case 9: w->x=d>0?(ratio?1120:1280)-w->width-8:(ratio?168:8); break;
-    case 10: case 11:
-        for(int i=0;i<AIRY_WIDGETS;i++) if(draft.widget[i].enabled) {
-            if(field==10) draft.widget[i].x+=d*step; else draft.widget[i].y+=d*step;
-            airy_layout_clamp(&draft.widget[i],ratio);
-        } break;
-    case 12: step=step==4?20:4; break;
-    case 13:
-        level=(level+d+3)%3; draft=saved[level][ratio]; message="Mode changed: unsaved draft discarded"; break;
+    case F_PANEL: selected=1-selected; break;
+    case F_VISIBLE: w->enabled=!w->enabled; break;
+    case F_X: w->x+=d*step; break;
+    case F_Y: w->y+=d*step; break;
+    case F_WIDTH: w->width+=d*8; break;
+    case F_TEXT: w->font+=d; break;
+    case F_OPACITY: w->opacity+=d*16; break;
+    case F_GROUND: w->background=!w->background; break;
+    case F_STEP: step=step==4?20:4; break;
     }
-    airy_layout_clamp(&draft.widget[selected],ratio);
+    airy_canopy_layout_clamp(w);
+}
+static void canopy_input(int key) {
+    if(key==AV3_FUNC) { adjusting=false; message=""; }
+    else if(key==AV3_CLICK) {
+        if(field==F_RESET) { airy_canopy_layout_default(&canopy_draft,ratio); message="Defaults staged; Save to keep"; }
+        else if(field==F_SAVE) {
+            if(airy_canopy_layout_save(&canopy_draft,ratio,SETTING_INI)) {
+                canopy_saved[ratio]=canopy_draft; message="Saved"; active=false; canopy_mode=false;
+            } else message="Save failed; previous layout retained";
+        } else if(field==F_CANCEL) { canopy_draft=canopy_saved[ratio]; active=false; canopy_mode=false; }
+        else adjusting=!adjusting;
+    } else if(key==AV3_UP || key==AV3_DOWN) {
+        const int d=key==AV3_UP?-1:1;
+        if(adjusting) adjust(d); else field=(field+d+NFIELDS)%NFIELDS;
+    }
 }
 bool airy_studio_input(int key) {
     pthread_mutex_lock(&lvgl_mutex);
     if(!active || g_app_state!=APP_STATE_VIDEO) { pthread_mutex_unlock(&lvgl_mutex); return false; }
     if(key==AV3_BACK) {
         if(!canopy_mode) live_tab=tab;
-        active=false; editing=false; canopy_mode=false; airy_studio_hide(); airy_diag_overlay_invalidate();
-    } else if(key==AV3_FUNC) {
-        if(!canopy_mode) editing=!editing;
-        adjusting=false; message="";
-    } else if(editing) {
-        if(key==AV3_CLICK) {
-            if(canopy_mode && field==14) { airy_canopy_layout_default(&canopy_draft,ratio); message="Defaults staged; Save to keep"; }
-            else if(canopy_mode && field==15) {
-                if(airy_canopy_layout_save(&canopy_draft,ratio,SETTING_INI)) {
-                    canopy_saved[ratio]=canopy_draft; message="Saved"; active=false; canopy_mode=false;
-                } else message="Save failed; previous layout retained";
-            } else if(canopy_mode && field==16) { canopy_draft=canopy_saved[ratio]; active=false; canopy_mode=false; }
-            else if(field==14) { airy_layout_default(&draft,level,ratio); message="Defaults staged; Save to keep"; }
-            else if(field==15) {
-                if(airy_layout_save(&draft,level,ratio,SETTING_INI)) {
-                    saved[level][ratio]=draft;
-                    if(ini_putl(AIRY_INI_SECTION,"diag_v3",1,SETTING_INI) &&
-                       airy_settings_put_diag_enabled(&g_setting.airy,true,SETTING_INI) &&
-                       airy_settings_put_diag_level(&g_setting.airy,level,SETTING_INI)) {
-                        g_setting.airy.diag_v3=true; message="Saved"; editing=false;
-                    } else message="Layout saved; activation failed";
-                } else message="Save failed; previous layout retained";
-            } else if(field==16) { draft=saved[level][ratio]; editing=false; message="Cancelled"; }
-            else adjusting=!adjusting;
-        } else if(key==AV3_UP || key==AV3_DOWN) {
-            int d=key==AV3_UP?-1:1;
-            if(adjusting) adjust(d); else {
-                field=(field+d+NFIELDS)%NFIELDS;
-                if(canopy_mode && (field==7 || field==9 || field==10 || field==11 || field==13)) field=d>0?14:6;
-            }
-        }
-    } else {
-        if(key==AV3_UP) { tab=(tab+AIRY_TABS-1)%AIRY_TABS; page=0; full=multi=collapsed=false; }
-        if(key==AV3_DOWN) { tab=(tab+1)%AIRY_TABS; page=0; full=multi=collapsed=false; }
-        if(key==AV3_CLICK) {
-            /* All controls reachable by dial: subpage, history, collapse, fullscreen, multi. */
-            page=(page+1)%8;
-            window=page==2?10:page==3?30:60;
-            collapsed=page==5; full=page==6; multi=page==7;
-        }
+        active=false; canopy_mode=false; airy_studio_hide(); airy_diag_overlay_invalidate();
+    } else if(canopy_mode) canopy_input(key);
+    else if(key==AV3_UP) { tab=(tab+AIRY_TABS-1)%AIRY_TABS; view=V_DETAIL1; }
+    else if(key==AV3_DOWN) { tab=(tab+1)%AIRY_TABS; view=V_DETAIL1; }
+    else if(key==AV3_CLICK) {
+        view=(view+1)%(has_chart(tab)?NVIEWS:V_FULL+1);
+        window=view==V_HIST30?30:view==V_HIST60?60:10;
     }
     pthread_mutex_unlock(&lvgl_mutex); return true;
 }
@@ -336,27 +282,45 @@ static void live_panel(studio_layer_t *v,int fhd,const airy_diag_snapshot_t *s,c
         const int key=200+(live_tab*4+lvl)*2+narrow; int w,h,x,y;
         panel_size(v,fhd,key,false,0,&w,&h);
         const airy_place_t at=airy_diag_place(g_setting.airy.diag_pos,1280*k/2,720*k/2,narrow,w,h,grid,
-                                              live_placed[fhd],live_x[fhd],live_y[fhd],&x,&y);
+                                              placed[fhd],placed_x[fhd],placed_y[fhd],&x,&y);
         if(at!=AIRY_PLACE_NONE) {
-            live_placed[fhd]=true; live_x[fhd]=x; live_y[fhd]=y;
+            placed[fhd]=true; placed_x[fhd]=x; placed_y[fhd]=y;
             panel_at(v,key,x,y,w,h);
             if(lvl<(int)g_setting.airy.diag_level && now>=cap_until[fhd]) { cap[fhd]=lvl; cap_until[fhd]=now+5000; }
             return;
         }
         if(lvl<=AIRY_DIAG_COMPACT) break;
     }
-    live_placed[fhd]=false;
+    placed[fhd]=false;
     show(v->panel,false);
+}
+/* The same panel with the dial, in the same corner: it was asked for, so it is
+ * never shortened; it keeps clear of Betaflight's OSD where that is possible. */
+static void dial_panel(studio_layer_t *v,int fhd,const airy_diag_snapshot_t *s,const airy_metrics_t *m,uint64_t now,
+                       const airy_fc_grid_t *grid,bool narrow) {
+    const int k=fhd?3:2; char text[1536];
+    static int last_key[2]={-1,-1};
+    snprintf(text,sizeof(text),"%s  %d/7 | %s",airy_tab_names[tab],tab+1,views[view]); label_text(v->title,text);
+    airy_v3_page(tab,view==V_DETAIL2?1:0,s,m,now,text,sizeof(text));
+    for(size_t n=strlen(text);n && text[n-1]=='\n';) text[--n]=0; /* no empty last row */
+    label_text(v->body,text);
+    label_text(v->help,"Dial: page | Enter: next view\nHold Enter: close");
+    const bool chart=has_chart(tab) && view>=V_FULL; const int key=(tab*8+view)*2+narrow; int w,h,x,y;
+    panel_size(v,fhd,key,view==V_FULL,!chart?0:view==V_FULL?180:80,&w,&h);
+    if(last_key[fhd]!=key) { last_key[fhd]=key; placed[fhd]=false; } /* another view starts in the corner */
+    if(airy_diag_place(g_setting.airy.diag_pos,1280*k/2,720*k/2,narrow,w,h,grid,placed[fhd],placed_x[fhd],placed_y[fhd],&x,&y)!=AIRY_PLACE_NONE) {
+        placed[fhd]=true; placed_x[fhd]=x; placed_y[fhd]=y;
+    } else placed[fhd]=false;
+    panel_at(v,key,x,y,w,h);
+    if(chart) chart_update(v,m,now);
 }
 void airy_studio_update(const airy_diag_snapshot_t *s,int fhd,const uint8_t *hide,const uint16_t *built_for) {
     for(int i=0;i<2;i++) if(i!=fhd && layers[i].panel) {
         show(layers[i].panel,false);
-        for(int j=0;j<AIRY_WIDGETS;j++) show(layers[i].widget[j],false);
     }
     if(!layers[fhd].panel) return;
     if(canopy_mode) {
         studio_layer_t *v=&layers[fhd]; int scale=fhd?3:2;
-        for(int j=0;j<AIRY_WIDGETS;j++) lv_obj_add_flag(v->widget[j],LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_pos(v->panel,ratio?960*scale/2:760*scale/2,60*scale/2);
         lv_obj_set_size(v->panel,490*scale/2,350*scale/2);
         lv_obj_set_width(v->title,460*scale/2);
@@ -389,9 +353,7 @@ void airy_studio_update(const airy_diag_snapshot_t *s,int fhd,const uint8_t *hid
     coherent.input_mv=airy_fresh(m.sensor_at,now)?m.input_mv:-1;
     coherent.overheat=airy_fresh(m.sensor_at,now) && m.thermal;
     s=&coherent;
-    studio_layer_t *v=&layers[fhd]; int scale=fhd?3:2;
-    int l=active?level:g_setting.airy.diag_level, r=g_setting.osd.embedded_mode==EMBEDDED_4x3;
-    const airy_layout_t *layout=editing?&draft:&saved[l][r];
+    studio_layer_t *v=&layers[fhd];
     static uint16_t cells[4096];
     airy_fc_grid_t grid;
     osd_fc_grid_snapshot(fhd,cells,&grid.rows,&grid.cols,&grid.cell_w,&grid.cell_h,&grid.off_x,&grid.off_y);
@@ -406,53 +368,6 @@ void airy_studio_update(const airy_diag_snapshot_t *s,int fhd,const uint8_t *hid
             if(cx+grid.cell_w>wx && cx<wx+ww && cy+grid.cell_h>wy && cy<wy+wh) cells[row*grid.cols+col]='#';
         }
     }
-    char text[1536];
-    const bool widgets=active ? editing || multi : g_setting.airy.diag_v3; /* diag_v3: a widget layout was saved */
-    for(int i=0;i<AIRY_WIDGETS;i++)
-        if(!widgets || (!layout->widget[i].enabled && !(editing && i==selected)))
-            show(v->widget[i],false);
-    /* In interactive mode the selected engineering tab is never automatically reduced. */
-    if(widgets) for(int i=0;i<AIRY_WIDGETS;i++) {
-        airy_widget_t w=layout->widget[i]; airy_layout_clamp(&w,r);
-        if(!w.enabled && !(editing && i==selected)) continue;
-        airy_v3_widget(i,s,&m,now,text,sizeof(text));
-        if(editing && i==selected) { size_t n=strlen(text); snprintf(text+n,sizeof(text)-n,"\n[%s]",airy_widget_names[i]); }
-        label_text(v->widget[i],text);
-        static airy_widget_t shown[2][AIRY_WIDGETS]; /* style last applied; width 0: none yet */
-        place(v->widget[i],w.x*scale/2,w.y*scale/2,w.width*scale/2,-1);
-        set_font(v->widget[i],font(w.font,fhd));
-        if(memcmp(&shown[fhd][i],&w,sizeof(w))) {
-        shown[fhd][i]=w;
-        const uint32_t colors[]={0xFFFFFF,0x70CFFF,0x70FF90,0xFFD060,0xF080FF,0xFF9090};
-        lv_obj_set_style_text_color(v->widget[i],lv_color_hex(colors[w.theme]),0);
-        /* As the panel: on a keyed display a half black ground is a grey one, and
-         * white text on it (63 + 5 of 15 steps) hits the key. */
-        lv_obj_set_style_bg_color(v->widget[i],lv_color_make(30,30,30),0);
-        lv_obj_set_style_bg_opa(v->widget[i],w.background?LV_OPA_COVER:LV_OPA_TRANSP,0);
-        }
-        lv_obj_update_layout(v->widget[i]);
-        bool overlaps=airy_diag_fc_overlap(&grid,w.x*scale/2,w.y*scale/2,lv_obj_get_width(v->widget[i]),lv_obj_get_height(v->widget[i]))>0;
-        show(v->widget[i],!overlaps || editing);
-    }
-    if(!active) { live_panel(v,fhd,s,&m,now,&grid,narrow); return; }
-    if(editing) {
-        snprintf(text,sizeof(text),"EDIT %s | %s | %s",l==0?"Compact":l==1?"Standard":"Advanced",r?"4:3":"16:9",adjusting?"ADJUST":"SELECT"); label_text(v->title,text);
-        const airy_widget_t *w=&draft.widget[selected];
-        snprintf(text,sizeof(text),"> %s\nWidget %s | Visible %d\nX %d  Y %d  Width %d\nText %d  Opacity %d  Theme %d\nBackground %d  Step %d\n\nReset / Save / Cancel are dial rows\n%s",fields[field],airy_widget_names[selected],w->enabled,w->x,w->y,w->width,w->font,w->opacity,w->theme,w->background,step,message);
-        label_text(v->body,text);
-        label_text(v->help,"Dial: select/change | Enter: edit/confirm\nFunc: tabs | Hold Enter: cancel & close");
-        panel_fit(v,fhd,150+narrow,narrow,false,0);
-    } else {
-        static const char *const views[]={"DETAIL 1","DETAIL 2","HISTORY 10s","HISTORY 30s","HISTORY 60s","COLLAPSED","FULL DETAIL","MULTI PANEL"};
-        snprintf(text,sizeof(text),"%s  %d/7 | %s",airy_tab_names[tab],tab+1,views[page]); label_text(v->title,text);
-        if(collapsed) snprintf(text,sizeof(text),"%s",message);
-        else airy_v3_page(tab,page==1?1:0,s,&m,now,text,sizeof(text));
-        for(size_t n=strlen(text);n && text[n-1]=='\n';) text[--n]=0; /* no empty last row */
-        label_text(v->body,text);
-        const bool chart=(tab==1 || tab==3) && !collapsed && ((page>=2 && page<=4) || full);
-        label_text(v->help,collapsed?"Enter: open | Hold Enter: close"
-                                    :"Dial: tab | Enter: next view\nFunc: edit | Hold Enter: close");
-        panel_fit(v,fhd,(tab*8+page)*2+narrow,narrow,full,!chart?0:full?180:80);
-        if(chart) chart_update(v,&m,now);
-    }
+    if(active) dial_panel(v,fhd,s,&m,now,&grid,narrow);
+    else live_panel(v,fhd,s,&m,now,&grid,narrow);
 }

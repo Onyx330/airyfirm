@@ -1,7 +1,7 @@
 #pragma once
 #include <stdbool.h>
-#include "airy_layout.h"
 
+typedef struct { int enabled,x,y,width,font,opacity,theme,background; } airy_widget_t;
 typedef struct { airy_widget_t panel[2]; } airy_canopy_layout_t;
 void airy_canopy_layout_default(airy_canopy_layout_t *l, bool ratio43);
 void airy_canopy_layout_clamp(airy_widget_t *w);

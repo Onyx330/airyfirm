@@ -1,6 +1,6 @@
 #pragma once
 
-/* AIRY Live Diagnostics: text formatting and placement (pure C).
+/* AIRY Live Diagnostics: what is sampled, and placement (pure C).
  *
  * Data honesty: every field is the quantity the firmware actually has.
  *  - VLQ is the receiver's 0..8 link-quality level, not a percentage.
@@ -11,7 +11,7 @@
  *  - Fan is the commanded speed level, not measured RPM.
  *  - Video mode is the mode reported by the VTX, not a measured frame rate.
  *  - RX Mbps is unavailable: the receiver interface exposes no video byte counter.
- *  - DVR BR is a recording configuration preset, not measured RF/payload bitrate.
+ *  - The recorder is not part of it: rec_active is for the Canopy's REC only.
  * Missing or out-of-range values are printed as N/A. */
 
 #include <stdbool.h>
@@ -57,15 +57,11 @@ typedef struct {
     bool overheat;
     int fan_level; /* commanded level, -1 unknown */
     int input_mv;  /* -1 unknown */
+    int input_cells; /* cells of the goggle's own battery as set or detected, 0 unknown */
+    bool fan_auto;
 
-    /* recording (read-only state) */
-    bool sd_ready;
-    bool rec_active;
-    bool rec_ts;
-    int bitrate_scale; /* setting enum, -1 unknown */
-    long sd_free_mb;   /* -1 unknown */
+    bool rec_active; /* for the Canopy's REC sign, not for Diagnostics */
     int channel_mhz; /* configured table lookup, 0 unknown */
-    bool record_osd, fan_auto;
 } airy_diag_snapshot_t;
 
 #define AIRY_DIAG_TEMP_UNKNOWN (-2147483647 - 1)
@@ -76,15 +72,10 @@ typedef struct {
 
 /* Maps a raw nct_read_temperature() value (0.1 C) to goggle_temp_decic:
  * the driver's read-error result and implausible values become
- * AIRY_DIAG_TEMP_UNKNOWN, which is printed as "GOGGLE N/A". */
+ * AIRY_DIAG_TEMP_UNKNOWN, which is printed as N/A. */
 int airy_diag_goggle_temp(int raw);
 
 void airy_diag_snapshot_init(airy_diag_snapshot_t *s);
-
-/* Fills out with newline-separated lines. Returns number of lines written.
- * Never writes past out_size; output is always NUL-terminated. */
-int airy_diag_format(const airy_diag_snapshot_t *s, airy_diag_level_t level,
-                     char *out, size_t out_size);
 
 const char *airy_diag_video_mode_name(int cam_mode);
 
@@ -121,14 +112,15 @@ typedef enum {
  * when it is still free (no jumping), otherwise searches the margin band
  * (inside the picture area, outside the centre keep-out where the
  * crosshair and FC warnings live) for the free spot nearest to the user's
- * corner. Returns AIRY_PLACE_NONE, with x and y set to the corner origin,
+ * corner, on the same side (left or right) as long as there is one. Returns AIRY_PLACE_NONE, with x and y set to the corner origin,
  * when every candidate covers FC glyphs. Deterministic; no allocation. */
 airy_place_t airy_diag_place(airy_diag_pos_t pos, int screen_w, int screen_h, bool is_43,
                              int box_w, int box_h, const airy_fc_grid_t *grid,
                              bool have_cur, int cur_x, int cur_y, int *x, int *y);
 
-/* Centre keep-out used by airy_diag_place, in percent of the layer size:
- * the box never enters the middle 40% x 40% of the screen. */
+/* Centre keep-out used by airy_diag_place, in percent of the picture (the
+ * 4:3 area when that is the picture): the box never enters its middle
+ * 40% x 40%. */
 #define AIRY_DIAG_KEEPOUT_PCT 30
 
 /* Margins from the picture edge used by airy_diag_origin. The top band

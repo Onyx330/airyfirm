@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include <minIni.h>
@@ -65,6 +66,37 @@ static long get_strict(const char *key, long def, const char *ini_file) {
     return airy_parse_long_strict(buf, &v) ? v : def;
 }
 
+/* The corner the widgets of an older version's Diagnostics layout were in; the
+ * default when no layout had been saved, or the text is damaged. */
+static airy_diag_pos_t corner_of_old_layout(airy_diag_level_t level, const char *ini_file) {
+    const airy_diag_pos_t none = g_airy_setting_defaults.diag_pos;
+    if (get_strict("diag_v3", 0, ini_file) != 1)
+        return none;
+    char key[24], buf[512];
+    const int is43 = ini_getl("osd", "embedded_mode", 0, ini_file) == 0; /* EMBEDDED_4x3 */
+    snprintf(key, sizeof(key), "layout_%d_%d", (int)level, is43);
+    if (ini_gets("airy_v3", key, "", buf, sizeof(buf), ini_file) <= 0)
+        return none;
+    int n = 0, used = 0;
+    long x = 0, y = 0;
+    const char *p = buf;
+    for (int i = 0; i < 10; i++, p += used) { /* ten widgets: on,x,y,width,font,opacity,theme,ground */
+        int w[8];
+        used = 0;
+        if (sscanf(p, "%4d,%4d,%4d,%4d,%4d,%4d,%4d,%4d;%n", &w[0], &w[1], &w[2], &w[3], &w[4], &w[5], &w[6], &w[7], &used) != 8 || !used)
+            return none;
+        if (w[0] != 1) continue;
+        if (w[1] < 0 || w[1] > 1280 || w[2] < 0 || w[2] > 720 || w[3] < 0 || w[3] > 1280) return none;
+        x += w[1] + w[3] / 2;
+        y += w[2] + 20; /* a widget is one or two lines high */
+        n++;
+    }
+    if (!n || *p) return none;
+    const bool right = x / n >= 640, bottom = y / n >= 360; /* of 1280 x 720 */
+    return bottom ? (right ? AIRY_DIAG_POS_BOTTOM_RIGHT : AIRY_DIAG_POS_BOTTOM_LEFT)
+                  : (right ? AIRY_DIAG_POS_TOP_RIGHT : AIRY_DIAG_POS_TOP_LEFT);
+}
+
 void airy_settings_load(airy_setting_t *s, const char *ini_file) {
     if (!s)
         return;
@@ -76,7 +108,8 @@ void airy_settings_load(airy_setting_t *s, const char *ini_file) {
     long diag = get_strict("diag", 0, ini_file);
     s->diag_enabled = (diag == 1); /* anything but an explicit 1 keeps it Off */
     s->diag_level = airy_diag_level_from_long(get_strict("diag_level", g_airy_setting_defaults.diag_level, ini_file));
-    s->diag_pos = airy_diag_pos_from_long(get_strict("diag_pos", g_airy_setting_defaults.diag_pos, ini_file));
+    const long pos = get_strict("diag_pos", -1, ini_file);
+    s->diag_pos = pos >= 0 && pos < AIRY_DIAG_POS_COUNT ? (airy_diag_pos_t)pos : corner_of_old_layout(s->diag_level, ini_file);
     const long view = get_strict("osd_view", -1, ini_file);
     if (view == 0 || view == 1)
         s->canopy = view == 1;
@@ -85,7 +118,6 @@ void airy_settings_load(airy_setting_t *s, const char *ini_file) {
                     get_strict("canopy_hybrid", 1, ini_file) == 0;
     s->canopy_boot = get_strict("canopy_boot", 1, ini_file) == 1;
     s->canopy_43 = get_strict("canopy_43", 1, ini_file) != 0;
-    s->diag_v3 = get_strict("diag_v3", 0, ini_file) == 1;
 }
 
 static int put(const char *key, long v, const char *ini_file) {

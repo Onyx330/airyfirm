@@ -33,7 +33,7 @@ enum {
     ROW_AIRY_DIAG,
     ROW_AIRY_DIAG_DETAIL,
     ROW_AIRY_DIAG_POS,
-    ROW_AIRY_STUDIO,
+    ROW_AIRY_DIAG_PAGES,
     ROW_AIRY_CANOPY_RATIO,
     ROW_AIRY_CANOPY_LAYOUT,
     ROW_AIRY_CANOPY_BOOT,
@@ -98,6 +98,22 @@ static void page_osd_show_row(int row) {
     lv_obj_scroll_to_y(osd_page, y < 0 ? 0 : y > end ? end : y, LV_ANIM_OFF);
 }
 
+/* The four corners, two lines of two: as they are on the picture, and in one
+ * line their names do not fit. One row of the page, twice as high (page_osd_create). */
+static void page_osd_create_corners(lv_obj_t *cont) {
+    create_btn_group_item(&btn_group_airy_diag_pos, cont, 4, "Diag Position", "Top Left", "Top Right", "Bottom Left", "Bottom Right", ROW_AIRY_DIAG_POS);
+    const lv_coord_t line = row_dsc[0] / 2;
+    for (int i = 0; i < 4; i++) {
+        btn_with_arr_t *b = &btn_group_airy_diag_pos.btn_a[i];
+        lv_obj_set_grid_cell(b->container, LV_GRID_ALIGN_START, i % 2 ? 4 : 2, 1, LV_GRID_ALIGN_CENTER, ROW_AIRY_DIAG_POS, 1);
+        lv_obj_set_style_translate_y(b->container, i < 2 ? -line : line, 0);
+        // A name is wider than one option; the column after it is free.
+        lv_obj_set_width(b->container, 2 * lv_obj_get_style_width(b->container, LV_PART_MAIN));
+        lv_obj_set_width(b->btn, 2 * lv_obj_get_style_width(b->btn, LV_PART_MAIN));
+    }
+    lv_obj_set_style_translate_y(btn_group_airy_diag_pos.label, -line, 0);
+}
+
 static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     char buf[640];
     lv_obj_t *page = lv_menu_page_create(parent, NULL);
@@ -120,6 +136,7 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     /* As tall as all the rows, however many there are. A fixed height here left
      * the last row outside, and LVGL does not scroll at all to a row that the
      * content has no room for. */
+    row_dsc[ROW_AIRY_DIAG_POS] = 2 * row_dsc[0]; // its options are on two lines
     lv_coord_t rows_h = 2 * row_dsc[0];
     for (int i = 0; i < GRID_DSC_TRACKS(row_dsc); i++) rows_h += row_dsc[i] + lv_obj_get_style_pad_row(cont, 0);
     lv_obj_set_height(cont, rows_h);
@@ -150,8 +167,8 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_label_item(cont, "Edit Custom Profile", 1, ROW_AIRY_EDIT_CUSTOM, 2);
     create_btn_group_item(&btn_group_airy_diag, cont, 2, "Live Diagnostics", "Off", "On", "", "", ROW_AIRY_DIAG);
     create_btn_group_item(&btn_group_airy_diag_detail, cont, 3, "Diag Detail", "Compact", "Standard", "Advanced", "", ROW_AIRY_DIAG_DETAIL);
-    create_btn_group_item(&btn_group_airy_diag_pos, cont, 4, "Diag Position", "Top L", "Top R", "Bottom L", "Bottom R", ROW_AIRY_DIAG_POS);
-    create_label_item(cont,"Diagnostics V3 / Layout",1,ROW_AIRY_STUDIO,2); // 2 columns: in one it scrolled sideways
+    page_osd_create_corners(cont);
+    create_label_item(cont, "Diagnostics Pages", 1, ROW_AIRY_DIAG_PAGES, 2); // 2 columns: in one it scrolled sideways
     create_btn_group_item(&btn_group_airy_canopy_ratio,cont,2,"Canopy Ratio","4:3","16:9","","",ROW_AIRY_CANOPY_RATIO);
     create_label_item(cont,"Canopy widget editor",1,ROW_AIRY_CANOPY_LAYOUT,2);
     create_btn_group_item(&btn_group_airy_canopy_boot,cont,2,"Canopy Boot","OFF","ON","","",ROW_AIRY_CANOPY_BOOT);
@@ -273,7 +290,7 @@ static void on_click(uint8_t key, int sel) {
         airy_diag_overlay_invalidate();
         break;
 
-    case ROW_AIRY_STUDIO:
+    case ROW_AIRY_DIAG_PAGES:
         app_exit_menu();
         app_state_push(APP_STATE_VIDEO);
         airy_studio_open();

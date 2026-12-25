@@ -36,7 +36,6 @@
 #include "driver/rtc6715.h"
 #include "ui/airy_theme.h"
 #include "ui/page_common.h"
-#include "util/sdcard.h"
 
 _Static_assert(NCT_TEMP_READ_ERROR == AIRY_DIAG_SENSOR_READ_ERROR,
                "airy_diag must recognise the NCT75 read-error result");
@@ -50,6 +49,30 @@ void airy_diag_overlay_init(lv_obj_t *layer_hd, int hd_w, int hd_h,
     airy_canopy_view_init(layer_hd, hd_w, hd_h, layer_fhd, fhd_w, fhd_h);
     dirty = true;
 }
+
+#ifdef EMULATOR_BUILD
+/* What the two wings say, for the tests: value, unit and bar by name. */
+char airy_canopy_emu_words[2][256];
+static void emu_words(int side, const airy_canopy_panel_t *p) {
+    char *o = airy_canopy_emu_words[side];
+    size_t n = 0;
+    const size_t max = sizeof(airy_canopy_emu_words[0]);
+    o[0] = 0;
+#define SAY(...) do { if (n < max) n += (size_t)snprintf(o + n, max - n, __VA_ARGS__); } while (0)
+    for (int i = 0; i < AIRY_CANOPY_FIGURES; i++)
+        if (p->figures[i].shown) SAY("[%s%s]", p->figures[i].value, p->figures[i].unit);
+    for (int i = 0; i < AIRY_CANOPY_TRACKS; i++)
+        if (p->tracks[i].shown) SAY("<%s %d>", p->tracks[i].label, (int)(p->tracks[i].level * 100 + .5f));
+    for (int i = 0; i < AIRY_CANOPY_ROWS; i++)
+        if (p->rows[i].shown) {
+            SAY("{");
+            for (int k = 0; k < p->rows[i].nparts; k++) SAY("%s", p->rows[i].parts[k].text);
+            SAY("}");
+        }
+    if (p->state[0]) SAY("!%s", p->state);
+#undef SAY
+}
+#endif
 
 static bool canopy_on;   /* canopy_wanted, or not (below) */
 
@@ -115,12 +138,8 @@ static void take_snapshot(airy_diag_snapshot_t *s) {
     s->overheat = g_temperature.is_overheat;
     s->fan_level = fan_speed.top;
     s->input_mv = battery_get_millivolts(false);
-    s->sd_ready = g_sdcard_enable && g_sdcard_ready;
+    s->input_cells = g_battery.type;
     s->rec_active = dvr_is_recording;
-    s->rec_ts = g_setting.record.format_ts;
-    s->bitrate_scale = g_setting.record.bitrate_scale;
-    s->sd_free_mb = s->sd_ready ? sdcard_free_size() : -1;
-    s->record_osd=g_setting.record.osd;
     s->fan_auto=g_setting.fans.auto_mode;
 #if defined(HDZBOXPRO) || defined(HDZGOGGLE2)
     if(s->source==AIRY_SRC_HDZERO) for(size_t i=0;i<scan_freq_table_len;i++) {
@@ -278,6 +297,10 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
                           grid_at, now, &fc);
         airy_canopy_panel_t l, r;
         airy_canopy_bind(&snap, &m, &fc, now, &l, &r);
+#ifdef EMULATOR_BUILD
+        emu_words(0, &l);
+        emu_words(1, &r);
+#endif
         const bool ratio43 = airy_canopy_ratio43();
         const bool studio = airy_studio_canopy_active();
         const airy_canopy_layout_t *layout = airy_studio_canopy_layout(ratio43);
@@ -355,8 +378,5 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
     }
     airy_canopy_view_hide();
     osd_fc_set_mask(NULL, NULL);
-    /* Live Diagnostics is Diagnostics V3, always. The V2 label that used to be
-     * drawn here until a V3 layout had been saved (the hidden diag_v3 key) is
-     * gone: on the goggle "Live Diagnostics: On" only ever showed V2. */
     airy_studio_update(&snap, is_fhd ? 1 : 0, NULL, NULL);
 }

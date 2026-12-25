@@ -119,7 +119,15 @@ def main():
     osd = (ROOT / "src/ui/page_osd.c").read_text()
     in_order(osd, ["ROW_OSD_ORBIT = 0", "ROW_OSD_MODE", "ROW_OSD_STARTUP_VISIBILITY",
                    "ROW_ADJUST_OSD_ELEMENTS", "ROW_AIRY_VIEW", "ROW_AIRY_PROFILE", "ROW_AIRY_EDIT_CUSTOM",
-                   "ROW_AIRY_DIAG,", "ROW_AIRY_DIAG_DETAIL", "ROW_AIRY_DIAG_POS", "ROW_BACK"])
+                   "ROW_AIRY_DIAG,", "ROW_AIRY_DIAG_DETAIL", "ROW_AIRY_DIAG_POS", "ROW_AIRY_DIAG_PAGES", "ROW_BACK"])
+    # Diagnostics goes in one of four corners: no free layout, no editor for one.
+    assert '"Diag Position", "Top Left", "Top Right", "Bottom Left", "Bottom Right"' in osd
+    assert "Layout" not in osd and "Studio" not in osd and "STUDIO" not in osd
+    studio = (ROOT / "src/ui/airy_diag_studio.c").read_text() + (ROOT / "src/core/airy_v3_format.c").read_text()
+    for gone in ["AIRY_WIDGETS", "airy_layout_", "DVR", "encode", "bitrate_scale", "sd_free"]:
+        assert gone not in studio, gone
+    assert not (ROOT / "src/core/airy_layout.c").exists()
+    assert "airy" not in (ROOT / "src/record/vi2venc.c").read_text().lower(), "the recorder publishes nothing for Diagnostics"
     assert '"OSD View", "Normal", "Full Canopy", "", ""' in osd, "two OSD views, no third"
     assert "hybrid" not in osd.lower()
     for label in ['"AIRY Profiles"', '"Edit Custom Profile"', '"Live Diagnostics"',
