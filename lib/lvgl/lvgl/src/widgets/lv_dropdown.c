@@ -55,6 +55,8 @@ static void list_press_handler(lv_obj_t * page);
 static uint16_t get_id_on_point(lv_obj_t * dropdown_obj, lv_coord_t y);
 static void position_to_selected(lv_obj_t * obj);
 static lv_obj_t * get_label(const lv_obj_t * obj);
+static void list_text_detach(lv_obj_t * obj);
+static void list_text_attach(lv_obj_t * obj);
 
 /**********************
  *  STATIC VARIABLES
@@ -135,6 +137,7 @@ void lv_dropdown_set_options(lv_obj_t * obj, const char * options)
     size_t len = _lv_txt_ap_calc_bytes_cnt(options) + 1;
 #endif
 
+    list_text_detach(obj);
     if(dropdown->options != NULL && dropdown->static_txt == 0) {
         lv_mem_free(dropdown->options);
         dropdown->options = NULL;
@@ -153,6 +156,7 @@ void lv_dropdown_set_options(lv_obj_t * obj, const char * options)
 
     /*Now the text is dynamically allocated*/
     dropdown->static_txt = 0;
+    list_text_attach(obj);
 
     lv_obj_invalidate(obj);
     if(dropdown->list) lv_obj_invalidate(dropdown->list);
@@ -175,6 +179,7 @@ void lv_dropdown_set_options_static(lv_obj_t * obj, const char * options)
     dropdown->sel_opt_id      = 0;
     dropdown->sel_opt_id_orig = 0;
 
+    list_text_detach(obj);
     if(dropdown->static_txt == 0 && dropdown->options != NULL) {
         lv_mem_free(dropdown->options);
         dropdown->options = NULL;
@@ -182,6 +187,7 @@ void lv_dropdown_set_options_static(lv_obj_t * obj, const char * options)
 
     dropdown->static_txt = 1;
     dropdown->options = (char *)options;
+    list_text_attach(obj);
 
     lv_obj_invalidate(obj);
     if(dropdown->list) lv_obj_invalidate(dropdown->list);
@@ -216,6 +222,7 @@ void lv_dropdown_add_option(lv_obj_t * obj, const char * option, uint32_t pos)
 #endif
 
     size_t new_len = ins_len + old_len + 2; /*+2 for terminating NULL and possible \n*/
+    list_text_detach(obj);
     dropdown->options        = lv_mem_realloc(dropdown->options, new_len + 1);
     LV_ASSERT_MALLOC(dropdown->options);
     if(dropdown->options == NULL) return;
@@ -253,6 +260,7 @@ void lv_dropdown_add_option(lv_obj_t * obj, const char * option, uint32_t pos)
     lv_mem_buf_release(ins_buf);
 
     dropdown->option_cnt++;
+    list_text_attach(obj);
 
     lv_obj_invalidate(obj);
     if(dropdown->list) lv_obj_invalidate(dropdown->list);
@@ -1142,6 +1150,24 @@ static lv_obj_t * get_label(const lv_obj_t * obj)
     if(dropdown->list == NULL) return NULL;
 
     return lv_obj_get_child(dropdown->list, 0);
+}
+
+/* AIRYFIRM: lv_dropdown_open() lends the options to the list's label
+ * (lv_label_set_text_static). The label keeps that pointer when the list is
+ * closed, so replacing the options left it on freed memory, read at the label's
+ * next layout or style event: the Clock page, on every new year or month. The
+ * text is taken back before the options go; an open list gets the new one, a
+ * closed list gets it when it is opened. */
+static void list_text_detach(lv_obj_t * obj)
+{
+    lv_obj_t * label = get_label(obj);
+    if(label) lv_label_set_text_static(label, "");
+}
+
+static void list_text_attach(lv_obj_t * obj)
+{
+    lv_obj_t * label = get_label(obj);
+    if(label && lv_dropdown_is_open(obj)) lv_label_set_text_static(label, ((lv_dropdown_t *)obj)->options);
 }
 
 #endif
