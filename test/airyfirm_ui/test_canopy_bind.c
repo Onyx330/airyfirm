@@ -62,7 +62,7 @@ static void test_known(void) {
     assert(row_has(&l.rows[0], "FC N/A"));       /* no FC OSD read: nothing claimed */
     assert(row_has(&l.rows[1], "71C") && l.rows[1].parts[0].alert == 1);   /* amber from 70 C */
     assert(row_has(&l.rows[1], "12.4V"));
-    /* Right wing, kestrel-gnd's layout: no GPS speed, no distance. */
+    /* Right wing: no flight controller, so no time and no mAh. */
     assert(!r.figures[0].shown && !r.figures[1].shown);
     assert(!r.figures[2].shown);                               /* no receiver valid: no dB */
     assert(!r.tracks[0].shown);                                    /* control link: FC only */
@@ -97,6 +97,14 @@ static void test_known(void) {
     m.rx[0].dlq = 8; m.rx[0].rssi_at = m.rx[1].rssi_at = now - AIRY_STALE_MS - 1;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
     assert(!strcmp(r.tracks[1].label, "VLQ") && r.tracks[1].level == 0.75f);
+    /* A receiver without video has no quality; with neither there is no bar at all. */
+    m.rx[0].rssi_at = m.rx[1].rssi_at = m.rx[0].valid_at = now - 100; m.rx[0].valid = 0;     /* 8 and 2 */
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(!strcmp(r.tracks[1].label, "DLQ") && r.tracks[1].level == 0.25f);
+    m.rx[1].valid_at = now - 100; m.rx[1].valid = 0;
+    airy_canopy_bind(&s, &m, NULL, now, &l, &r);
+    assert(!r.tracks[1].shown);
+    m.rx[0].valid_at = m.rx[1].valid_at = m.rx[0].rssi_at = m.rx[1].rssi_at = 0;
     /* A weak link turns the track amber, then red. */
     s.bw_narrow = 1; s.vlq = 3;
     airy_canopy_bind(&s, &m, NULL, now, &l, &r);
@@ -114,6 +122,49 @@ static void test_known(void) {
     assert(!r.rows[1].shown);
 }
 
+static bool says(const airy_canopy_panel_t *p, const char *needle) {
+    for (int i = 0; i < AIRY_CANOPY_FIGURES; i++)
+        if (p->figures[i].shown && (strstr(p->figures[i].value, needle) || strstr(p->figures[i].unit, needle))) return true;
+    for (int i = 0; i < AIRY_CANOPY_TRACKS; i++)
+        if (p->tracks[i].shown && strstr(p->tracks[i].label, needle)) return true;
+    return row_has(&p->rows[0], needle) || row_has(&p->rows[1], needle) || strstr(p->state, needle) != NULL;
+}
+
+/* A 1S whoop without GPS, one element of Betaflight's OSD after another. */
+static void test_whoop(void) {
+    airy_diag_snapshot_t s;
+    static airy_metrics_t m;
+    snapshot_unknown(&s);
+    memset(&m, 0, sizeof(m));
+    const uint64_t now = 900000;
+    airy_canopy_panel_t l, r;
+    for (int set = 0; set < 64; set++) {        /* every combination of present and absent */
+        airy_fc_telem_t fc;
+        airy_fc_telem_reset(&fc);
+        fc.status = 0; fc.fresh = true;
+        const bool v = set & 1, a = set & 2, mah = set & 4, t = set & 8, lq = set & 16, rssi = set & 32;
+        if (v) fc.cell_v = (airy_fc_value_t){true, 3.87f, now};
+        if (a) fc.amps = (airy_fc_value_t){true, 9.3f, now};
+        if (mah) fc.mah = (airy_fc_value_t){true, 214, now};
+        if (t) fc.fly_s = (airy_fc_value_t){true, 65, now};
+        if (lq) fc.lq_pct = (airy_fc_value_t){true, 100, now};
+        if (rssi) fc.rssi_pct = (airy_fc_value_t){true, 99, now};
+        airy_canopy_bind(&s, &m, &fc, now, &l, &r);
+        assert(says(&l, "3.87") == v && l.tracks[0].shown == v && l.tracks[1].shown == v);
+        assert(says(&l, "9.3") == a && says(&r, "214") == mah && says(&r, "1:05") == t);
+        assert(!says(&l, "214") && !says(&l, "1:05"));                  /* nothing twice */
+        assert(r.figures[0].shown == (t || mah) && r.figures[1].shown == (t && mah));
+        assert(r.tracks[0].shown == (lq || rssi));
+        if (r.tracks[0].shown) assert(!strcmp(r.tracks[0].label, lq ? "RC LQ" : "RSSI") && r.tracks[0].level == 1.0f);
+        assert(!r.tracks[1].shown);                                     /* no receiver report: no bar */
+        for (int i = 0; i < 2; i++) {
+            const airy_canopy_panel_t *p = i ? &r : &l;
+            assert(!says(p, "km") && !says(p, "--") && !says(p, "N/A"));
+        }
+        assert(l.rows[0].shown == false);       /* no mode, no second voltage: 1S says its pack once */
+    }
+}
+
 /* Phase 3: what the Betaflight OSD reader found fills the aircraft's wing. */
 static void test_fc(void) {
     airy_diag_snapshot_t s;
@@ -129,7 +180,9 @@ static void test_fc(void) {
     fc.amps = (airy_fc_value_t){true, 12.4f, now};
     fc.lq_pct = (airy_fc_value_t){true, 99, now};
     fc.speed_kmh = (airy_fc_value_t){true, 58, now};
+    fc.dist_m = (airy_fc_value_t){true, 1234, now};       /* a GPS quad: neither is shown */
     fc.fly_s = (airy_fc_value_t){true, 323, now};
+    fc.mah = (airy_fc_value_t){true, 412, now};
     fc.have_mode = true; strcpy(fc.mode, "ACRO");
     fc.disarmed = true;
     airy_canopy_panel_t l, r;
@@ -139,16 +192,15 @@ static void test_fc(void) {
     assert(!l.figures[0].stale);
     assert(l.tracks[0].level > 0.68f && l.tracks[0].level < 0.70f);   /* (3.92-3.30)/0.90 */
     assert(!strcmp(l.state, "DISARMED") && !l.armed);
-    assert(row_has(&l.rows[0], "ACRO") && row_has(&l.rows[0], "5'23\""));
+    assert(row_has(&l.rows[0], "ACRO") && row_has(&l.rows[0], "15.7V") && l.rows[0].nparts == 2);   /* the time is on the right only */
     assert(!strcmp(r.tracks[0].label, "RC LQ") && r.tracks[0].level > 0.98f);
-    assert(r.figures[0].known && !strcmp(r.figures[0].value, "58") && !strcmp(r.figures[0].unit, "km/h"));
-    assert(!r.figures[1].shown);
-    /* Home distance, the VTX's power from Betaflight's VTX element. */
-    fc.dist_m = (airy_fc_value_t){true, 1234, now};
+    assert(r.figures[0].known && !strcmp(r.figures[0].value, "5:23") && !r.figures[0].unit[0]);
+    assert(r.figures[1].known && !strcmp(r.figures[1].value, "412") && !strcmp(r.figures[1].unit, "mAh"));
+    assert(!r.figures[2].shown);
+    /* The VTX's power from Betaflight's VTX element. */
     fc.have_vtx_pwr = true; strcpy(fc.vtx_pwr, "25");
     strcpy(s.channel, "R1"); s.channel_mhz = 5658;
     airy_canopy_bind(&s, &m, &fc, now, &l, &r);
-    assert(r.figures[1].known && !strcmp(r.figures[1].value, "1.23") && !strcmp(r.figures[1].unit, "km"));
     assert(row_has(&r.rows[0], "R1 5658MHz") && row_has(&r.rows[0], "PWR 25") && !row_has(&r.rows[0], "mW"));
     fc.vtx_pit = true;
     airy_canopy_bind(&s, &m, &fc, now, &l, &r);
@@ -188,6 +240,7 @@ static void test_fc(void) {
 
 int main(void) {
     test_nothing_known();
+    test_whoop();
     test_fc();
     test_known();
     puts("Canopy data binding: no invented readings PASS");

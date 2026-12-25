@@ -6,10 +6,10 @@
  * is not there: no empty bar, no placeholder, never an estimate.
  *
  *   left wing, the aircraft: cell V, amps, CELL / SAG, Betaflight's warning
- *     or DISARMED, flight mode and timer - all read from Betaflight's own OSD
+ *     or DISARMED, flight mode, the pack of several cells - all read from Betaflight's own OSD
  *     glyphs (airy_fc_osd); the goggle's temperature and supply (sensors).
- *   right wing, the links: speed and home distance (Betaflight, GPS), RC LQ
- *     (Betaflight), DLQ (receiver) or VLQ (goggle), the tuned channel, the VTX
+ *   right wing, this flight and the links: flight time and mAh drawn, RC LQ
+ *     or RSSI (Betaflight), DLQ (receiver) or VLQ (goggle), the tuned channel, the VTX
  *     power label (Betaflight's VTX element), the VTX's temperature level
  *     0..8 (not degrees), the camera mode the VTX reported.
  */

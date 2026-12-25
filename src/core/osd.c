@@ -1555,10 +1555,12 @@ void osd_signal_update() {
  *   AIRY_CANOPY_EMU_FC_STATS    its post-flight statistics stay open.
  *   AIRY_CANOPY_EMU_CONTROL     a file read on every injection, to change the
  *                               scene of a running emulator: "warn=TEXT", "warnlow=TEXT",
- *                               "top", "menu", "stats", "dead" (the VTX repeats the
+ *                               "top", "whoop" (1S, no GPS), "bare" (only the
+ *                               mode and the VTX), "menu", "stats", "dead" (the VTX repeats the
  *                               last rows), "silent", "unlocked",
  *                               "source=N" (source_t), "profile=N",
  *                               "view=0|1", "nosignal", "dlq=0..8", "ratio43=0|1", "cam43=0|1",
+ *                               "corner=0..3" with "detail=0..2" (Diagnostics),
  *                               "mode=HEX" (camTypeDetect).
  *                               What thread_osd has drawn and where the wings
  *                               are is written to FILE.out. */
@@ -1603,6 +1605,13 @@ static void emu_ctl_apply(void) {
     airy_emu_no_signal = emu_ctl_get("nosignal") != NULL;
     if ((v = emu_ctl_get("dlq="))) airy_emu_dlq = (uint8_t)atoi(v);
     if ((v = emu_ctl_get("ratio43="))) g_setting.airy.canopy_43 = atoi(v) != 0;
+    static int corner = -1, level = -1;
+    const char *c = emu_ctl_get("corner="), *d = emu_ctl_get("detail=");
+    if (c && d && (atoi(c) != corner || atoi(d) != level)) {
+        g_setting.airy.diag_pos = airy_diag_pos_from_long(corner = atoi(c));
+        g_setting.airy.diag_level = airy_diag_level_from_long(level = atoi(d));
+        airy_diag_overlay_invalidate();
+    }
     /* What is on screen: the cells thread_osd drew last, and the wings. */
     char path[256], tmp[264];
     snprintf(path, sizeof(path), "%s.out", getenv("AIRY_CANOPY_EMU_CONTROL"));
@@ -1616,6 +1625,8 @@ static void emu_ctl_apply(void) {
         const bool on = airy_canopy_view_wing(is_fhd, side == 0, &x, &y, &w, &h, &px);
         fprintf(f, "wing%d=%d x=%d y=%d w=%d h=%d\n", side, on, x, y, w, h);
     }
+    extern char airy_canopy_emu_words[2][256];
+    fprintf(f, "left %s\nright %s\n", airy_canopy_emu_words[0], airy_canopy_emu_words[1]);
     for (int i = 0; i < HD_VMAX; i++) {
         fprintf(f, "%02d|", i);
         for (int j = 0; j < HD_HMAX; j++) {
@@ -1694,28 +1705,32 @@ void osd_inject_mock_fc(void) {
         PUT(10, 20, "SAVE/EXIT");
     } else if (phase != 5) {
         // ---- top row: pack voltage / timer / link ----
-        snprintf(b, sizeof(b), "\x92%.1f\x06", cell * 4); PUT(0, 1, b);   // SYM_BATT_4 main battery SYM_VOLT
+        const bool bare = ctl && emu_ctl_get("bare"), whoop = bare || (ctl && emu_ctl_get("whoop"));
+        if (!bare) {
+        snprintf(b, sizeof(b), whoop ? "\x92%.2f\x06" : "\x92%.1f\x06", whoop ? cell : cell * 4); PUT(0, 1, b);   // SYM_BATT_4 main battery SYM_VOLT
         snprintf(b, sizeof(b), "\x9c%02d:%02d", fly / 60, fly % 60); PUT(0, 22, b);   // SYM_FLY_M timer
         PUT(0, 44, "\x01" "98");            // SYM_RSSI
         snprintf(b, sizeof(b), "\x92%.2f\x06", cell); PUT(1, 1, b);       // average cell voltage
         snprintf(b, sizeof(b), "\x7b" "2:%2d", lq > 99 ? 99 : lq); PUT(1, 44, b);   // CRSF rf mode : LQ
         snprintf(b, sizeof(b), "%3d.%02d\x9a", (int)amps, (int)(amps * 100) % 100); PUT(2, 1, b);  // current SYM_AMP
+        }
         // ---- middle: altitude / crosshair / speed ----
-        PUT(8, 1, "\x7f" "42.0" "\x0c");   // SYM_ALTITUDE ... SYM_M
+        if (!whoop) PUT(8, 1, "\x7f" "42.0" "\x0c");   // SYM_ALTITUDE ... SYM_M
         PUT(8, 24, "-+-");
-        snprintf(b, sizeof(b), "\x70%3d\x9e", speed); PUT(8, 44, b);      // SYM_SPEED ... SYM_KPH
+        snprintf(b, sizeof(b), "\x70%3d\x9e", speed); if (!whoop) PUT(8, 44, b);      // SYM_SPEED ... SYM_KPH
         // ---- bottom: throttle / mode / capacity / gps / disarmed ----
         // AIRY_CANOPY_EMU_FC_TOP: a pilot who keeps the bottom corners free for
         // the Canopy wings (everything moved to the top rows).
         const bool top = getenv("AIRY_CANOPY_EMU_FC_TOP") || (ctl && emu_ctl_get("top"));
         PUT(top ? 2 : 16, top ? 44 : 1, "\x04" " 42");           // SYM_THR
         PUT(top ? 4 : 16, 23, dynamic && (n / 40) % 2 ? "ANGL" : "ACRO");
-        PUT(top ? 3 : 16, top ? 44 : 42, "1250" "\x07");         // SYM_MAH
-        PUT(top ? 3 : 17, 1, "\x1e\x1f" "12");                  // SYM_SAT_L SYM_SAT_R
+        snprintf(b, sizeof(b), "%4d\x07", whoop ? fly * 3 / 2 % 450 : 1250);
+        if (!bare) PUT(top ? 3 : 16, top ? 44 : 42, b);         // SYM_MAH
+        if (!whoop) PUT(top ? 3 : 17, 1, "\x1e\x1f" "12");      // SYM_SAT_L SYM_SAT_R
         if (grounded || (!dynamic || (n / 60) % 2)) PUT(12, 21, "DISARMED");
         if (ctl && emu_ctl_get("craft=")) PUT(6, 18, emu_ctl_get("craft="));   // OSD_CRAFT_NAME
         PUT(top ? 4 : 17, top ? 1 : 42, "R:1:25");               // OSD_VTX_CHANNEL band:chan:power
-        snprintf(b, sizeof(b), "\x11%d\x0c", dist); PUT(top ? 5 : 15, top ? 44 : 1, b);   // SYM_HOMEFLAG ... SYM_M
+        snprintf(b, sizeof(b), "\x11%d\x0c", dist); if (!whoop) PUT(top ? 5 : 15, top ? 44 : 1, b);   // SYM_HOMEFLAG ... SYM_M
         // AIRY_CANOPY_EMU_FC_WARN: a Betaflight warning text where osd_warnings.c
         // draws it (e.g. "FAIL SAFE", "RSSI LOW").
         const char *warn = ctl ? emu_ctl_get("warn=") : getenv("AIRY_CANOPY_EMU_FC_WARN");

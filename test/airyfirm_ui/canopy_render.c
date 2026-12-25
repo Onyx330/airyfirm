@@ -67,7 +67,8 @@ int main(int argc, char **argv) {
     canopy_fixture(&l, &r);
     if (getenv("CANOPY_AT")) {      /* what the BoxPro's wings say, not kestrel's fixture */
         snprintf(l.rows[0].parts[2].text, sizeof(l.rows[0].parts[2].text), "ACRO"); l.rows[0].parts[0] = l.rows[0].parts[2]; l.rows[0].nparts = 1;
-        r.figures[0] = (airy_canopy_figure_t){true, true, "57", "km/h", 0, false, false};
+        r.figures[0] = (airy_canopy_figure_t){true, true, "2:15", "", 0, false, false};
+        r.figures[1] = (airy_canopy_figure_t){true, true, "214", "mAh", 0, false, false};
         r.tracks[0] = (airy_canopy_track_t){true, "RC LQ", 0.98f, 20, false, 0, 0, false, false};
         r.tracks[1] = (airy_canopy_track_t){true, "DLQ", 7.0f / 8.0f, 12, true, 0, 0, false, false};
         r.rows[0].nparts = r.rows[1].nparts = 0;

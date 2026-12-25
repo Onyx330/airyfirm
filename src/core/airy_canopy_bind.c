@@ -72,7 +72,10 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
         fmt_float(buf, sizeof(buf), fc->amps.value, 1);
         figure(&l->figures[1], true, buf, "A", stale);
     }
+    /* A pack of several cells: the headline is the cell, the pack stands in the
+     * row below. A 1S pack is its cell and is not said twice. */
     const bool have_cell = fc_ok && fc->cell_v.have;
+    const bool pack_too = have_cell && fc->pack_v.have;
     /* A bar exists only with a reading behind it: none is drawn empty. */
     if (have_cell) {
         track(&l->tracks[0], "CELL", true, airy_fc_cell_level(fc->cell_v.value), AIRY_CANOPY_SEGS_MAIN, false, stale);
@@ -108,12 +111,13 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     l->rows[0].shown = true;
     l->rows[0].icon = AIRY_CANOPY_ICON_DRONE;
     if (fc_ok && fc->have_mode) text(&l->rows[0], fc->mode, 0, 0);
-    if (fc_ok && fc->fly_s.have) {
-        const int t = (int)fc->fly_s.value;
-        snprintf(buf, sizeof(buf), "%s%d'%02d\"", l->rows[0].nparts ? " \xe2\x80\xa2 " : "", t / 60, t % 60);
+    if (pack_too) {
+        char v[16];
+        fmt_float(v, sizeof(v), fc->pack_v.value, fc->pack_v.value >= 10 ? 1 : 2);
+        snprintf(buf, sizeof(buf), "%s%sV", l->rows[0].nparts ? " \xe2\x80\xa2 " : "", v);
         text(&l->rows[0], buf, 0, 0);
     }
-    if (!l->rows[0].nparts) {
+    if (!l->rows[0].nparts && !fc_ok) {
         if (fc && fc->status == AIRY_FC_UNSUPPORTED && m && m->fc[0]) {
             snprintf(buf, sizeof(buf), "%s N/A", m->fc);
             text(&l->rows[0], buf, 0, 0);
@@ -121,6 +125,7 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
             text(&l->rows[0], "FC N/A", 0, 0);
         }
     }
+    l->rows[0].shown = l->rows[0].nparts > 0;
     l->rows[1].shown = true;
     l->rows[1].icon = AIRY_CANOPY_ICON_GOGGLES;
     if (s && s->goggle_temp_decic != AIRY_DIAG_TEMP_UNKNOWN) {
@@ -134,35 +139,45 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     }
     l->rows[1].shown = l->rows[1].nparts > 0;
 
-    /* ---- RIGHT: the links, kestrel-gnd's default layout ----
-     * big Speed, small Distance, the control and the video link's tracks; the
-     * air unit's row and the video row. Only what was received or read is
-     * shown, no estimates; what has no reading now is not there at all. */
+    /* ---- RIGHT: this flight and the links ----
+     * kestrel-gnd has Speed and Distance here; both need a GPS, which a 65 or
+     * 75 mm whoop does not have. In their slots: how long this flight is and
+     * what it has drawn from the pack. The tracks are the control and the video
+     * link, the rows the air unit and the video mode. Only what was received or
+     * read is shown, no estimates; what has no reading now is not there. */
     const bool hdzero = s && s->source == AIRY_SRC_HDZERO;
-    if (fc_ok && fc->speed_kmh.have) {
-        fmt_float(buf, sizeof(buf), fc->speed_kmh.value, 0);
-        figure(&r->figures[0], true, buf, "km/h", stale);
+    int slot = 0;
+    if (fc_ok && fc->fly_s.have) {
+        const int t = (int)fc->fly_s.value;
+        snprintf(buf, sizeof(buf), "%d:%02d", t / 60, t % 60);
+        figure(&r->figures[slot++], true, buf, "", stale);
     }
-    if (fc_ok && fc->dist_m.have) {
-        const float d = fc->dist_m.value;
-        if (d >= 1000) { fmt_float(buf, sizeof(buf), d / 1000.0f, 2); figure(&r->figures[1], true, buf, "km", stale); }
-        else { fmt_float(buf, sizeof(buf), d, 0); figure(&r->figures[1], true, buf, "m", stale); }
+    if (fc_ok && fc->mah.have) {        /* without a timer it is the headline */
+        fmt_float(buf, sizeof(buf), fc->mah.value, 0);
+        figure(&r->figures[slot++], true, buf, "mAh", stale);
     }
     /* No link dB (fpvOS's second small figure): the DM5680 gives an RSSI code
      * without a published scale, so any dB would be invented. The codes are in
      * Diagnostics as RAW. */
-    /* The control link, as Betaflight's OSD shows it. */
+    /* The control link, as Betaflight's OSD shows it: its link quality, or the
+     * RSSI element (0..99) of a receiver that has no other. */
     if (fc_ok && fc->lq_pct.have)
         track(&r->tracks[0], "RC LQ", true, fc->lq_pct.value / 100.0f, AIRY_CANOPY_SEGS_MAIN, false, stale);
+    else if (fc_ok && fc->rssi_pct.have)
+        track(&r->tracks[0], "RSSI", true, fc->rssi_pct.value / 99.0f, AIRY_CANOPY_SEGS_MAIN, false, stale);
     /* The video link, 0 worst .. 8 best, under the name of what it is; amber
      * from 3, red from 1 (kestrel-gnd's link warning colours):
      *   DLQ  the receiver's own figure (DM5680), the better of the two: the
      *        goggle shows the better one's picture;
      *   VLQ  else the goggle's: VTX configuration packets it got in a second. */
-    int dlq = -1;
-    for (int i = 0; hdzero && m && i < 2; i++)
+    int dlq = -1, lost = 0;
+    for (int i = 0; hdzero && m && i < 2; i++) {
+        /* A receiver that says it has no video now has no quality of it either;
+         * what it last reported is not a reading. */
+        if (airy_fresh(m->rx[i].valid_at, now) && !m->rx[i].valid) { lost++; continue; }
         if (airy_fresh(m->rx[i].rssi_at, now) && m->rx[i].dlq <= 8 && m->rx[i].dlq > dlq) dlq = m->rx[i].dlq;
-    const int vlq = hdzero && s->vlq >= 0 && s->vlq <= 8 ? s->vlq : -1, q = dlq >= 0 ? dlq : vlq;
+    }
+    const int vlq = hdzero && lost < 2 && s->vlq >= 0 && s->vlq <= 8 ? s->vlq : -1, q = dlq >= 0 ? dlq : vlq;
     if (q >= 0) {
         track(&r->tracks[1], dlq >= 0 ? "DLQ" : "VLQ", true, q / 8.0f, AIRY_CANOPY_SEGS_THIN, true, false);
         r->tracks[1].link_alert = (uint8_t)(q <= 1 ? 2 : q <= 3 ? 1 : 0);

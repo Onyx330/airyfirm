@@ -9,6 +9,11 @@ own buttons, judged on the picture (BoxPro emulator).
     craft      Betaflight's craft name in the Canopy and in Normal; warnings stay
     persist    a setting changed and the battery pulled at once: it holds
     diag       "Live Diagnostics: On" is Diagnostics V3, with settings files of older versions too
+    clock      the Clock page: year and month changed, lists left open, the clock set (with
+               ASan: the open list kept the text that a new list of days had freed)
+    diag-pos:43|169   Diagnostics in each of the four corners, three details, all seven pages: inside
+               the picture, clear of the wings and of Betaflight's OSD
+    whoop      the wings of a 1S whoop without GPS, of a GPS quad, and with nothing to read
     view-menu:N       N times Normal -> Canopy -> Normal by the menu row, each of the four profiles
     view-channel      Canopy -> another channel -> Normal
     view-signal       Canopy -> the signal is lost -> Normal; also back in the Canopy
@@ -221,6 +226,22 @@ try:
                 g.ctl("source=0\ncraft=MY QUAD\nwarn=" + w); check(g.until(lambda: has(w) and not has("MY QUAD")), "Full: warning '%s' shown, name not" % w)
             g.ctl("source=0\ncraft=MY QUAD\nmenu"); check(g.until(lambda: has("-- MAIN --") and has("SAVE/EXIT")), "Full: Betaflight's menu is complete"); g.off()
             g = Goggle("name", keep=True); g.ctl(base + "craft=MY QUAD"); g.ready(); check(g.until(lambda: not has("1250") and not has("MY QUAD"), 15), "Full: known from the first frame after a restart"); g.off()
+    elif PART == "clock":
+        g = Goggle("clk", NORMAL); g.ready(); [g.key("s", after=.3) for _ in range(16)]; g.key("d", after=1); g.pic("page")
+        red = lambda y: (lambda q: ((q[:, :, 0] > 180) & (q[:, :, 1] < 60)).sum() > 20)(g.pic()[y - 8:y + 24, 200:245]); here = lambda what: check(g.until(lambda: red(620), 5), what)      # the main menu's arrow is at "Clock"
+        def out(): g.key("d", 1.2, 2)
+        here("on the Clock page")
+        def change(k, n): g.key("d", after=.3); [g.key(k, after=.12) for _ in range(n)]; g.key("d", after=.4)      # the open list, n further, taken
+        for i in range(6):
+            change("s", 3); g.key("s"); change("s" if i % 2 else "w", 2 + i); g.key("s"); change("w", 5)            # year, month, day
+            g.key("w"); change("s", 1); g.key("w"); check(g.app.poll() is None, "year and month changed (%d)" % (i + 1))
+        g.key("s"); g.key("d"); [g.key("s", after=.12) for _ in range(4)]; g.pic("open"); out(); g.key("d", after=1.5); here("left with a list open, and back")
+        change("s", 2); g.key("s"); change("s", 11); g.key("w"); g.pic("changed"); [g.key("s") for _ in range(7)]; g.key("d", after=.6); g.key("d", after=2.5); g.pic("set")
+        now = [int(g.ini_get("clock", k) or 0) for k in ("year", "month", "day", "hour", "min", "sec")]
+        import calendar; check(now[0] > 2023 and 1 <= now[1] <= 12 and 1 <= now[2] <= calendar.monthrange(now[0], now[1])[1], "Set Clock stores a real date", str(now))
+        for i in range(3):      # out of the page and into the picture: the screen with the lists on it is laid out again
+            out(); g.key("d", 1.2, 4); g.pic("video%d" % i); g.key("d", 1.2, 4); g.key("d", after=1.5); here("the picture and back (%d)" % (i + 1)); change("s", 1); g.key("s"); change("s", 1); g.key("w")
+        out(); g.key("s", after=1); check(g.app.poll() is None and not red(620), "left the page, the menu answers"); g.off()
     elif PART == "persist":
         g = Goggle("p", CANOPY + "canopy_boot=1\n"); g.ready(); keep = {}
         for want in ("OSD View", "Canopy Boot", "Canopy Ratio"):
@@ -230,7 +251,7 @@ try:
         for want in keep: now[want] = g.menu_row(0 if now else 3, want); g.key("d", .9, 1)
         check(now == keep and keep["Canopy Boot"] == "OFF", "settings hold after the battery is pulled", str(now)); g.off()
     elif PART == "diag":
-        for name, airy in (("fresh", ""), ("old-off", "profile=0\ndiag=0\ndiag_v3=0\n"), ("old-v2", "profile=3\ndiag=1\ndiag_level=0\ndiag_pos=1\n"), ("v3-saved", "profile=0\ndiag=1\ndiag_v3=1\n"), ("canopy", CANOPY + "canopy_boot=0\n")):
+        for name, airy in (("fresh", ""), ("old-off", "profile=0\ndiag=0\ndiag_v3=0\n"), ("old-v2", "profile=3\ndiag=1\ndiag_level=0\ndiag_pos=1\n"), ("v3-saved", "profile=0\ndiag=1\ndiag_v3=1\n[airy_v3]\nlayout_0_0=\"" + "1,24,500,240,0,128,0,1;" * 3 + "0,24,72,240,0,128,0,1;" * 7 + "\"\n"), ("canopy", CANOPY + "canopy_boot=0\n")):
             g = Goggle(name, airy); g.ready(); sel = g.menu_row(3, "Live Diagnostics")
             if sel != "On": g.key("d", after=.6)
             sel = re.findall(r"sel='(.*?)' text='Live Diagnostics'", g.text())[-1]; g.key("d", .9, 1.5); g.key("d", .9, 4)
@@ -242,15 +263,55 @@ try:
                 if ok: break
                 time.sleep(.7)
             check(sel == "On" and ok and pan[-1][5].startswith("V3 | "), "%s: Live Diagnostics On draws the V3 panel" % name, str(pan[-1:]))
-            if name != "v3-saved":      # there the pilot's own V3 widgets are up too, on the same half black
-                check(int((abs(p[50:520] - 63).max(axis=2) <= 2).sum()) < 400, "%s: no V2 label (white on half black) on screen" % name)
-            if name == "canopy": check(wing(p), "canopy: the wings stay beside it")
+            if name == "v3-saved": check(x + w / 2 < 640 and y + h / 2 > 300, "v3-saved: the corner its old layout was in", "x=%d y=%d" % (x, y))
+            check(int((abs(p[50:520] - 63).max(axis=2) <= 2).sum()) < 400, "%s: no V2 label, no widget (white on half black) on screen" % name)
+            if name == "canopy": check(g.until(lambda: wing(g.pic())), "canopy: the wings stay beside it")
             g.key("s", after=.4); check(tag(g.pic()) > 300, "%s: the dial is still the channel's" % name)
             if name == "fresh":
-                g.key("d", after=3); g.key("d", .9, 3); r = g.menu_row(0, "Diagnostics V3"); titles = set()
+                g.key("d", after=3); g.key("d", .9, 3); r = g.menu_row(0, "Diagnostics Pages"); titles = set()
                 g.key("d", after=4)
                 for i in range(7): titles |= set(re.findall(r"title='(\w+)  \d/7 \| DETAIL 1'", g.text())); g.pic("tab%d" % i); g.key("s", after=.7)
-                check(len(titles) == 7, "all seven pages by the dial", " ".join(sorted(titles)))
+                check(titles == {"OVERVIEW", "RF", "VIDEO", "LINK", "SYSTEM", "POWER", "DEBUG"}, "all seven pages by the dial", " ".join(sorted(titles)))
             g.off()
+    elif PART.startswith("diag-pos"):
+        n43 = PART.endswith(":43"); L, R = (160, 1120) if n43 else (0, 1280); g = Goggle("pos", (CANOPY if n43 else CANOPY.replace("canopy_43=1", "canopy_43=0")) + "canopy_boot=0\ndiag=1\n", direct=True)
+        base = "source=0\ncam43=%d\nratio43=%d\nwhoop\n" % (n43, n43); g.ctl(base); g.ready(); time.sleep(4)
+        last = lambda: (lambda m: tuple(map(int, m[1:5])) + (m[5], int(m[0])))(re.findall(r"AIRY V3 panel key=(\d+) x=(-?\d+) y=(-?\d+) w=(\d+) h=(\d+) title='(.*?)'", g.text())[-1])
+        def judge(what, c, level, canopy, want=None):       # the panel's rectangle against the picture, the wings and the glyphs
+            def ok():
+                x, y, w, h, title, key = last(); t = open(g.ctlf + ".out").read(); p = g.pic(); judge.why = "x=%d y=%d w=%d h=%d '%s'" % (x, y, w, h, title)
+                q = np.pad(abs(p - 30).max(axis=2) <= 3, 20)[20 + y - 16:, 20 + x - 16:]           # its left padding, wherever the Orbit has the picture
+                if not any(q[j + 8:j + h - 8, i + 2:i + 5].mean() > .97 and not q[j + 8:j + h - 8, i - 3 if i > 2 else 0].any() for i in range(3, 33) for j in range(33)): judge.why += " not drawn"; return False
+                lvl = (key - 200) // 2 % 4
+                if want is None and (lvl > level or canopy and lvl != level): judge.why += " another detail"; return False      # Normal: shortened where Betaflight's text leaves no room
+                if x < L or x + w > R or y < 0 or y + h > 720: judge.why += " outside"; return False
+                wings = [tuple(map(int, m)) for m in re.findall(r"wing\d=1 x=(\d+) y=(\d+) w=(\d+) h=(\d+)", t)]
+                if len(wings) != 2 * canopy or any(x < a + c_ and a < x + w and y < b + d_ and b < y + h for a, b, c_, d_ in wings): judge.why += " on a wing %s" % wings; return False
+                if canopy and c < 2 and (y > 100 or (x + w / 2 < 640) != (c == 0)): judge.why += " not in its corner"; return False       # up there nothing is in the way
+                if (x + w / 2 < 640) != (c in (0, 2)): judge.why += " on the other side"; return False
+                return want is None or want in title
+            check(g.until(ok, 30), what, judge.why); g.pic(re.sub(r"\W+", "-", what))
+        names = ("Top Left", "Top Right", "Bottom Left", "Bottom Right")
+        for view in (1, 0):
+            for c in range(4):
+                for level in (0, 1, 2) if view else (0, 1): g.ctl(base + "view=%d\ncorner=%d\ndetail=%d" % (view, c, level)); judge("%s, %s, %s" % ("Canopy" if view else "Normal", names[c], ("Compact", "Standard", "Advanced")[level]), c, level, bool(view))
+        g.off()
+        g = Goggle("dial", CANOPY + "canopy_boot=0\n"); g.ctl(base); g.ready(); g.menu_row(3, "Diagnostics Pages"); g.key("d", after=4); views = 0
+        for page in ("OVERVIEW", "RF", "VIDEO", "LINK", "SYSTEM", "POWER", "DEBUG"):        # the seven pages with the dial, every view, a corner each
+            for v in range(6 if page in ("RF", "LINK") else 3):
+                c = views % 4; g.ctl(base + "corner=%d\ndetail=0" % c); judge("%s view %d, %s" % (page, v + 1, names[c]), c, 1, False, page + " "); g.key("d", after=.4); views += 1
+            g.key("w", after=.4)
+        check(views == 27, "27 views"); g.off()
+    elif PART == "whoop":
+        words = lambda g: dict(re.findall(r"^(left|right) (.*)$", open(g.ctlf + ".out").read(), re.M))
+        for ratio in (1, 0):
+            r = "4:3" if ratio else "16:9"; g = Goggle("w%d" % ratio, CANOPY.replace("canopy_43=1", "canopy_43=%d" % ratio) + "canopy_boot=0\n", direct=True); base = "source=0\nratio43=%d\ncam43=%d\n" % (ratio, ratio); g.ctl(base + "whoop"); g.ready()
+            W = r"^\[\d\.\d\dV\]\[[\d.]+A\]<CELL \d+><SAG \d+>\{(ACRO|ANGL)\}"; X = r"^\[\d+:\d\d\]\[\d+mAh\]<RC LQ \d+><DLQ \d+>\{R\d \d+MHz . PWR 25 . T4/8\}\{540p90\}$"
+            check(g.until(lambda: re.search(W, words(g)["left"]) and re.search(X, words(g)["right"]) and canopy_on(g)), "%s: 1S whoop without GPS" % r, str(words(g))); time.sleep(1.5); g.pic("whoop")
+            g.ctl(base); check(g.until(lambda: re.search(r"(ACRO|ANGL) . 1\d\.\dV\}", words(g)["left"]) and re.search(X, words(g)["right"])), "%s: a GPS quad: pack beside the cell, no speed, no distance" % r, str(words(g))); time.sleep(1.5); g.pic("gps-quad")
+            g.ctl(base + "whoop\ncraft=X\nwarn=FAIL SAFE\nmode=99"); check(g.until(lambda: "!FAILSAFE" in words(g)["left"] and "{720p60}" in words(g)["right"]), "%s: failsafe and 720p60" % r, str(words(g))); g.pic("failsafe")
+            g.ctl(base + "bare"); check(g.until(lambda: re.fullmatch(r"\{(ACRO|ANGL)\}(!DISARMED)?", words(g)["left"]) and re.fullmatch(r"<DLQ \d+>\{R\d \d+MHz . PWR 25 . T4/8\}\{540p90\}", words(g)["right"])), "%s: no cell, time, mAh or LQ element: no figure, no bar" % r, str(words(g))); time.sleep(1.5); g.pic("bare")
+            g.ctl(base + "silent\nnosignal\nunlocked"); check(g.until(lambda: words(g)["left"].startswith("{FC N/A}") and not re.search(r"[\[<]", words(g)["left"] + words(g)["right"])), "%s: signal and FC gone: no figure, no bar" % r, str(words(g))); time.sleep(1); g.pic("nothing")
+            g.ctl(base + "whoop"); check(g.until(lambda: re.search(X, words(g)["right"])), "%s: all of it back" % r); g.off()
 finally: xv.terminate()
 print("test_goggle_bugs %s: %s" % (PART, "PASS" if not fails else "FAIL (%d)" % len(fails))); sys.exit(bool(fails))

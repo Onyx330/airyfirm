@@ -40,10 +40,10 @@ itself based on the official [HDZero Goggle firmware](https://github.com/hd-zero
 A perspective HUD with two "wings" in the lower corners, ported from the Canopy of
 [fpvOS / kestrel-gnd](https://github.com/gehee/kestrel-gnd) and drawn in software.
 
-- **Aircraft wing:** cell or pack voltage, current, cell and sag bars, flight mode, flight timer,
-  goggle temperature and input voltage, recording state, warnings.
-- **Link wing:** GPS speed, home distance, RC link quality, DLQ (receiver) or VLQ bar, tuned channel, VTX
-  power label and temperature level, video mode.
+- **Aircraft wing:** cell or pack voltage, current, cell and sag bars, flight mode, goggle temperature and
+  input voltage, recording state, warnings.
+- **Link wing:** flight time, consumed mAh, RC link quality, DLQ (receiver) or VLQ bar, tuned channel, VTX
+  power label and temperature level, video mode. Made for whoops without GPS: no speed, no distance.
 - **Flight data without an extra link:** values are read from the Betaflight OSD glyphs the goggle
   already receives (formats of Betaflight 4.5.3). Ambiguous readings are rejected, not guessed.
 - **Full mode** blanks the Betaflight telemetry the HUD replaces. Text messages (warnings, arming
@@ -59,11 +59,13 @@ drawn; the live bitrate and the latency cannot be measured on this hardware. The
 
 ### Diagnostics (V3)
 
-An opt-in overlay with a widget editor and seven tabs: Overview, RF, Video, Link, System, DVR, Debug.
+An opt-in panel in one of the picture's four corners, with seven pages: Overview, RF, Video, Link, System,
+Power, Debug. `OSD > Diagnostics Pages` turns the pages with the dial. The recorder is not part of it.
 
 - VLQ, and DLQ for each of the two receivers
 - Raw RSSI codes for all four antennas (R0 and R1, two each); these are not dBm
-- Latency lock, OSD packet rate, goggle temperature, CPU load and available RAM
+- Lowest DLQ and VLQ of the last 10 s, each receiver's "video OK" bit
+- Latency lock, OSD packet rate, goggle temperature, input voltage, CPU load and available RAM
 - Values that are missing or stale are shown as `N/A` or `STALE`
 
 ### Interface
