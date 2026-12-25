@@ -283,7 +283,8 @@ try:
                 q = np.pad(abs(p - 30).max(axis=2) <= 3, 20)[20 + y - 16:, 20 + x - 16:]           # its left padding, wherever the Orbit has the picture
                 if not any(q[j + 8:j + h - 8, i + 2:i + 5].mean() > .97 and not q[j + 8:j + h - 8, i - 3 if i > 2 else 0].any() for i in range(3, 33) for j in range(33)): judge.why += " not drawn"; return False
                 lvl = (key - 200) // 2 % 4
-                if want is None and (lvl > level or canopy and lvl != level): judge.why += " another detail"; return False      # Normal: shortened where Betaflight's text leaves no room
+                short = not canopy or n43 and c >= 2 and level == 2            # Betaflight's text, or a wing in 4:3, leaves no room for all of it
+                if want is None and (lvl > level or lvl != level and not short): judge.why += " another detail"; return False
                 if x < L or x + w > R or y < 0 or y + h > 720: judge.why += " outside"; return False
                 wings = [tuple(map(int, m)) for m in re.findall(r"wing\d=1 x=(\d+) y=(\d+) w=(\d+) h=(\d+)", t)]
                 if len(wings) != 2 * canopy or any(x < a + c_ and a < x + w and y < b + d_ and b < y + h for a, b, c_, d_ in wings): judge.why += " on a wing %s" % wings; return False
