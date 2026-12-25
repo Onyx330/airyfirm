@@ -50,7 +50,7 @@ bench_canopy: bench_canopy.c ../../src/core/airy_canopy_bind.c ../../src/core/ai
 	$(CC) $(CFLAGS) -O2 -Wno-sign-compare $(INCLUDES) $^ -lm -pthread -o $@
 
 # Not part of run: renders the SYNTHETIC fixture for visual comparison.
-canopy_render: canopy_render.c $(CANOPY_SRC)
+canopy_render: canopy_render.c ../../src/core/airy_canopy_motion.c $(CANOPY_SRC)
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -lm -o $@
 
 run: all

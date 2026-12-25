@@ -142,6 +142,10 @@ static lv_obj_t *page_osd_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_btn_group_item(&btn_group_osd_startup_visibility, cont, 3, _lang("At Startup"), _lang("Show"), _lang("Hide"), _lang("Last"), "", ROW_OSD_STARTUP_VISIBILITY);
     // AIRYFIRM: goggle-native OSD profiles and live diagnostics.
     create_btn_group_item(&btn_group_airy_view, cont, 2, "OSD View", "Normal", "Full Canopy", "", "", ROW_AIRY_VIEW);
+    // "Full Canopy" is wider than one option; the two columns after it are free.
+    lv_obj_t *const wide[] = {btn_group_airy_view.btn_a[1].container, btn_group_airy_view.btn_a[1].btn};
+    for (int i = 0; i < 2; i++)
+        lv_obj_set_width(wide[i], 2 * lv_obj_get_style_width(wide[i], LV_PART_MAIN));
     create_btn_group_item(&btn_group_airy_profile, cont, 4, "AIRY Profiles", "Freestyle", "Race", "Clean", "Custom", ROW_AIRY_PROFILE);
     create_label_item(cont, "Edit Custom Profile", 1, ROW_AIRY_EDIT_CUSTOM, 2);
     create_btn_group_item(&btn_group_airy_diag, cont, 2, "Live Diagnostics", "Off", "On", "", "", ROW_AIRY_DIAG);

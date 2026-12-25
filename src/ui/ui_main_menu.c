@@ -119,6 +119,11 @@ static void audit_row(const page_pack_t *pp) {
             if (!l) continue;
             lv_obj_get_coords(l, &a);
             if (a.x2 > right) right = a.x2;
+            lv_area_t b;
+            lv_obj_get_coords(lv_obj_get_child(c, 1), &b); /* an option cut off by its own button */
+            if (a.x2 > b.x2 + 1) fits = 0;
+            lv_obj_get_coords(c, &b);
+            if (a.x2 > b.x2 + 1) fits = 0;
             if (!lv_obj_has_flag(lv_obj_get_child(c, 0), LV_OBJ_FLAG_HIDDEN)) snprintf(sel, sizeof(sel), "%s", lv_label_get_text(l));
         }
     }

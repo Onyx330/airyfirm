@@ -8,6 +8,7 @@
  * usage: canopy_render OUT.pam [left|right|both] [width height]
  */
 #include "core/airy_canopy_hud.h"
+#include "core/airy_canopy_motion.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,7 +42,7 @@ void canopy_fixture(airy_canopy_panel_t *l, airy_canopy_panel_t *r) {
     part(&l->rows[0], AIRY_CANOPY_PART_ICON, "", AIRY_CANOPY_ICON_DISTANCE, 10);
     part(&l->rows[0], AIRY_CANOPY_PART_TEXT, "1.23km", 0, 10);
     l->rows[1].shown = true; l->rows[1].icon = AIRY_CANOPY_ICON_GOGGLES;
-    part(&l->rows[1], AIRY_CANOPY_PART_TEXT, "--C", 0, 0);
+    part(&l->rows[1], AIRY_CANOPY_PART_TEXT, "41C", 0, 0);
     /* RIGHT: the links. */
     r->figures[0] = (airy_canopy_figure_t){true, false, "--", "", 0, false, true};
     r->figures[1] = (airy_canopy_figure_t){true, true, "1234", "m", 0, false, false};
@@ -71,8 +72,17 @@ int main(int argc, char **argv) {
         airy_canopy_wing_region(W, H, left, 1.0f, &x, &y, &w, &h);
         airy_canopy_surface_t s = {x, y, w, h, calloc((size_t)w * h, 4)};
         if (!s.pixels) return 1;
-        airy_canopy_draw_panel(&s, W, H, 1.0f, left, left ? &l : &r,
-                               kestrel ? &theme_kestrel : &airy_canopy_theme_airy);
+        const airy_canopy_theme_t *th = kestrel ? &theme_kestrel : &airy_canopy_theme_airy;
+        airy_canopy_draw_panel(&s, W, H, 1.0f, left, left ? &l : &r, th);
+        if (getenv("CANOPY_AT")) {      /* a frame of the entrance, at this many ms */
+            airy_canopy_surface_t g = s, t = s;
+            g.pixels = calloc((size_t)w * h, 4); t.pixels = calloc((size_t)w * h, 4);
+            if (!g.pixels || !t.pixels) return 1;
+            airy_canopy_draw_layers(&g, W, H, 1.0f, left, left ? &l : &r, th, AIRY_CANOPY_LAYER_GROUND);
+            airy_canopy_draw_layers(&t, W, H, 1.0f, left, left ? &l : &r, th, AIRY_CANOPY_LAYER_TEXT);
+            airy_canopy_motion_frame(&s, &g, &t, left, W / 2.0f - x, H / 2.0f - y, (float)atoi(getenv("CANOPY_AT")));
+            free(g.pixels); free(t.pixels);
+        }
         for (int j = 0; j < h; j++) memcpy(&screen[(size_t)(y + j) * W + x], &s.pixels[(size_t)j * w], (size_t)w * 4);
         fprintf(stderr, "%s wing region %d,%d %dx%d\n", left ? "left" : "right", x, y, w, h);
         free(s.pixels);
