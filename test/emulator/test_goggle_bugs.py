@@ -101,9 +101,14 @@ class View:
             if old is not None and same(old, s.ref): break
             old = s.ref; time.sleep(2.5)
     def view(s, want):          # by the menu row, however it stands
-        s.g.key("d", .9, 2.2); r = s.g.menu_row(s.first, "OSD View"); s.first = 0
+        s.g.key("d", .9, 1); s.g.until(lambda: not s.picture(), 6); time.sleep(1); r = s.g.menu_row(s.first, "OSD View"); s.first = 0
         if r != want: s.g.key("d", after=.5)
-        s.g.key("d", .9, .8); s.g.key("d", .9, .6)
+        s.g.key("d", .9, .8)                # out of the page, then out of the menu: on a busy machine a press can be late
+        for _ in range(3):
+            s.g.key("d", .9, .6)
+            if s.g.until(s.picture, 6): return
+        check(False, "back in the picture")
+    def picture(s): p = s.g.pic(); return bool((abs(p[60:680, 460:470] - 127).max(axis=2) <= 2).mean() > .7)      # the key grey, not the menu
     def normal(s, what):        # everything of the goggle's and of Betaflight's is there, no wing
         ok = s.g.until(lambda: same(native(s.g.pic()), s.ref) and full_tele(s.g) and not wing(s.g.pic()), 12)
         p = s.g.pic(re.sub(r"\W+", "-", what)); check(ok, what, "" if ok else "goggle ink %d of %d, Betaflight %s, wing %s" % (native(p).sum(), s.ref.sum(), full_tele(s.g), wing(p))); return ok
