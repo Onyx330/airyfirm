@@ -189,7 +189,7 @@ static void remember_frame(const truth_t *vis, uint64_t now) {
         if (e == E_VTX) {
             bool num = true;
             for (const char *c = s; *c; c++) if (*c < '0' || *c > '9') num = false;
-            snprintf(pw, sizeof(pw), num ? "%smW" : "%s", s);
+            snprintf(pw, sizeof(pw), "%s", s);
             s = pw;
         }
         remember(e, now, shown_value(e, vis->v[e]), s);

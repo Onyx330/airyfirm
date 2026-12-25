@@ -88,6 +88,14 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
                             bool left, const airy_canopy_panel_t *p,
                             const airy_canopy_theme_t *th);
 
+/* The same picture in two layers, for the entrance (airy_canopy_motion.h): the
+ * ground with its rails, finished for the display, and what stands on it, on a
+ * cleared surface with its own alpha. */
+enum { AIRY_CANOPY_LAYER_GROUND = 1, AIRY_CANOPY_LAYER_TEXT = 2, AIRY_CANOPY_LAYER_ALL = 3 };
+void airy_canopy_draw_layers(airy_canopy_surface_t *s, int width, int height, float scale,
+                             bool left, const airy_canopy_panel_t *p,
+                             const airy_canopy_theme_t *th, int layers);
+
 /* Flat text in the Canopy face (boot screen): its width, and drawing it with
  * its baseline at y, `pixels` tall type, colour 0xRRGGBB. */
 float airy_canopy_flat_text_width(const char *text, float pixels);

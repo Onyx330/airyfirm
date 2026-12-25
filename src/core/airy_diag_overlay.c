@@ -20,8 +20,10 @@
 #include "core/airy_fc_mask.h"
 #include <minIni.h>
 #include "core/airy_fc_osd.h"
+#include "ui/airy_canopy_splash.h"
 #include "ui/airy_canopy_view.h"
 #include "ui/airy_diag_studio.h"
+#include "core/app_state.h"
 #include "core/battery.h"
 #include "core/dvr.h"
 #include "core/msp_displayport.h"
@@ -49,9 +51,12 @@ void airy_diag_overlay_init(lv_obj_t *layer_hd, int hd_w, int hd_h,
     dirty = true;
 }
 
+static bool canopy_on;   /* canopy_wanted, or not (below) */
+
 void airy_diag_overlay_hide(void) {
+    canopy_on = false;
     airy_studio_hide();
-    airy_canopy_view_hide();
+    airy_canopy_view_drop();
     osd_fc_set_mask(NULL, NULL);   /* Betaflight's OSD is back whenever the Canopy is off */
 }
 
@@ -183,16 +188,53 @@ static void canopy_yield_to_fc(int layer, const uint8_t *hide, const uint16_t *b
     }
 }
 
+/* Full Canopy is what the picture shows now. False sends the goggle's own OSD
+ * and Betaflight's back at once, whatever the reason:
+ *  - Normal is chosen, or the OSD is switched off by the button;
+ *  - Diagnostics V3 has the dial: it must be the thing on screen;
+ *  - the source is not HDZero: the Canopy has readings of nothing else. */
+static bool canopy_wanted(bool osd_visible) {
+    return g_setting.airy.canopy && osd_visible && !airy_studio_active() &&
+           g_source_info.source == SOURCE_HDZERO;
+}
+bool airy_canopy_on(void) { return canopy_on; }
+
 void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
-    /* Diagnostics V3 opened from the menu takes the Canopy's place until it is
-     * closed: it has the dial, so it must be the thing on screen. */
-    const bool canopy = (airy_studio_canopy_active() ||
-        (g_setting.airy.profile==AIRY_PROFILE_CANOPY && g_setting.airy.canopy_hud && !airy_studio_active())) && osd_visible;
+    if (airy_canopy_view_tick()) dirty = true;      /* arrived: paint and mask with the readings of now */
+    /* Not the picture: nothing here is on screen. The wings stay as they are,
+     * so that they come, or go, where it can be seen: back in the picture. */
+    static bool was_video;
+    const bool video = g_app_state == APP_STATE_VIDEO;
+    if (video && !was_video) dirty = true;
+    was_video = video;
+    if (!video) {
+        /* As the picture was left, so that it comes back without a flicker -
+         * unless Normal has been chosen meanwhile. */
+        if (!g_setting.airy.canopy) {
+            canopy_on = false;
+            osd_fc_set_mask(NULL, NULL);
+        }
+        airy_studio_hide();
+        return;
+    }
+    /* The first drawing of the wings is the dear one: done under the boot screen,
+     * which then leaves at once. They come in when it goes. */
+    static bool was_covered;
+    const bool covered = airy_canopy_splash_covers();
+    if (was_covered && !covered) {
+        airy_canopy_view_drop();
+        dirty = true;
+    }
+    was_covered = covered;
+    const bool canopy = airy_studio_canopy_active() || canopy_wanted(osd_visible);
+    canopy_on = canopy && !airy_studio_canopy_active();
     const bool enabled = (g_setting.airy.diag_enabled && osd_visible) || airy_studio_active() || canopy;
     airy_metrics_enable(enabled);
     airy_metrics_video_enable((airy_studio_active() || g_setting.airy.diag_enabled) && !airy_studio_canopy_active());
     if (!enabled) {
-        airy_diag_overlay_hide();
+        airy_studio_hide();
+        airy_canopy_view_hide();
+        osd_fc_set_mask(NULL, NULL);
         last_refresh_ms = 0;
         return;
     }
@@ -239,9 +281,7 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         const bool ratio43 = airy_canopy_ratio43();
         const bool studio = airy_studio_canopy_active();
         const airy_canopy_layout_t *layout = airy_studio_canopy_layout(ratio43);
-        /* Hybrid keeps Betaflight's own OSD for the aircraft: the left wing
-         * (the aircraft's) stays off unless it is being edited. */
-        const bool show_l = layout->panel[0].enabled && (studio || !g_setting.airy.canopy_hybrid);
+        const bool show_l = layout->panel[0].enabled;
         const bool show_r = layout->panel[1].enabled;
         airy_canopy_view_show(i, ratio43, &l, show_l, &r, show_r, 1.0f,
                               (uint8_t)layout->panel[0].opacity, (uint8_t)layout->panel[1].opacity);
@@ -254,7 +294,7 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
         static uint8_t hide[HD_VMAX][HD_HMAX];
         int wx, wy, ww, wh;
         const uint32_t *wpx;
-        bool mask = !studio && !g_setting.airy.canopy_hybrid && snap.source == AIRY_SRC_HDZERO &&
+        bool mask = !studio && snap.source == AIRY_SRC_HDZERO &&
                     fc.status == 0 && !fc.still && !fc.fc_screen &&
                     airy_canopy_view_wing(i, true, &wx, &wy, &ww, &wh, &wpx);
         /* Which texts are names, not messages; what a flight proved is kept. */
@@ -289,6 +329,8 @@ void airy_diag_overlay_update(uint8_t is_fhd, bool osd_visible) {
          * Betaflight's OSD, not of the telemetry blanked under the mask. */
         if (!studio && g_setting.airy.diag_enabled)
             airy_studio_update(&snap, i, mask ? &hide[0][0] : NULL, mask ? &grid[0][0] : NULL);
+        /* Not before the wing stands there: until then Betaflight's own figures do. */
+        if (!airy_canopy_view_settled(i, true)) mask = false;
         /* Published once, decided: thread_osd never sees a step in between. */
         osd_fc_set_mask(mask ? &hide[0][0] : NULL, mask ? &grid[0][0] : NULL);
 #ifdef EMULATOR_BUILD

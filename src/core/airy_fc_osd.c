@@ -325,10 +325,8 @@ void airy_fc_osd_parse(const uint16_t *cells, int rows, int cols, const char *va
     (void)mode_hits;
     ok = single(&dist, &v, &t->ambiguous); update(&t->dist_m, ok, v, 0, 200000, now);
     if (pwr_hits && !pwr_amb) {
-        /* A numeric label is the mW of the VTX table ("25", "200"); else as written ("MAX"). */
-        bool numeric = true;
-        for (const char *c = pwr; *c; c++) if (*c < '0' || *c > '9') numeric = false;
-        snprintf(t->vtx_pwr, sizeof(t->vtx_pwr), numeric ? "%smW" : "%s", pwr);
+        /* As written: a name from the VTX table ("25", "MAX"), whatever it stands for. */
+        snprintf(t->vtx_pwr, sizeof(t->vtx_pwr), "%s", pwr);
         t->have_vtx_pwr = true; t->vtx_pit = pit; t->vtx_pwr_at = now;
     } else {
         if (pwr_amb) t->ambiguous++;

@@ -42,20 +42,20 @@ A perspective HUD with two "wings" in the lower corners, ported from the Canopy 
 
 - **Aircraft wing:** cell or pack voltage, current, cell and sag bars, flight mode, flight timer,
   goggle temperature and input voltage, recording state, warnings.
-- **Link wing:** GPS speed, home distance, RC link quality, VLQ bar, VTX channel frequency, VTX power
-  and temperature level, video mode.
+- **Link wing:** GPS speed, home distance, RC link quality, DLQ (receiver) or VLQ bar, tuned channel, VTX
+  power label and temperature level, video mode.
 - **Flight data without an extra link:** values are read from the Betaflight OSD glyphs the goggle
   already receives (formats of Betaflight 4.5.3). Ambiguous readings are rejected, not guessed.
 - **Full mode** blanks the Betaflight telemetry the HUD replaces. Text messages (warnings, arming
   disabled reasons, unknown words) stay visible in Betaflight's own glyphs, as do the stick menu and
   post-flight statistics.
-- **Hybrid mode** (default) keeps the whole Betaflight OSD and adds only the link wing, which hides
-  itself wherever it would cover the OSD.
+- **Two choices, nothing in between:** `OSD > OSD View` is `Normal` (the goggle's own OSD and all of
+  Betaflight's) or `Full Canopy`. The wings slide in and out; the video is not touched by it.
 - **4:3 layout by default**, with 16:9 as an option. This moves the HUD only; it does not change the
   picture or the OSD mode.
 
-Every number on the HUD is received or read from the flight controller. What cannot be measured, such as
-bitrate and latency, is shown as `N/A`; there are no estimates.
+Every number on the HUD is received or read from the flight controller. What has no reading is not
+drawn; the live bitrate and the latency cannot be measured on this hardware. There are no estimates.
 
 ### Diagnostics (V3)
 

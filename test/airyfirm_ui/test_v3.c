@@ -119,7 +119,7 @@ static void video_rates(void) {
     airy_v3_page(2,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"OSD Output FPS: 59.9") && strstr(out,"DVR Encode FPS: N/A (not recording)"));
     airy_v3_page(2,0,&s,&m,99000,out,sizeof(out)); assert(strstr(out,"OSD Output FPS: N/A"));
     m.system.encode_fps=89.9; m.system.encode_mbps=34;
-    airy_v3_page(5,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"Encode FPS: 89.9") && strstr(out,"Encode Mbps: 34.0 (file, not RX)"));
+    airy_v3_page(5,0,&s,&m,9500,out,sizeof(out)); assert(strstr(out,"Encode FPS: 89.9") && strstr(out,"DVR Encode Mbps: 34.0 (file)"));
     puts("V3: measured display and encoder rates PASS");
 }
 int main(void) { video_rates(); transitions(); metrics(); layout(); canopy_layout(); format(); return 0; }

@@ -18,6 +18,7 @@
  * At exit it prints the peak heap the Canopy code used. Not a unit test. */
 #include "core/airy_canopy_bind.h"
 #include "core/airy_canopy_hud.h"
+#include "core/airy_canopy_motion.h"
 #include "core/airy_fc_mask.h"
 #include "core/airy_fc_osd.h"
 #include <stdio.h>
@@ -88,6 +89,22 @@ static void paint(int side, const airy_canopy_panel_t *p) {
     airy_canopy_draw_panel(&s, sw, 720, 1.0f, side == 0, p, &airy_canopy_theme_airy);
 }
 
+/* The entrance: its two layers, once per way in or out; then one frame of both wings. */
+static uint32_t *layer[2][2];
+static void layers(int side, const airy_canopy_panel_t *p) {
+    for (int k = 0; k < 2; k++) {
+        airy_canopy_surface_t s = {wing[side].x, wing[side].y, wing[side].w, wing[side].h, layer[side][k]};
+        airy_canopy_surface_clear(&s);
+        airy_canopy_draw_layers(&s, sw, 720, 1.0f, side == 0, p, &airy_canopy_theme_airy, k ? AIRY_CANOPY_LAYER_TEXT : AIRY_CANOPY_LAYER_GROUND);
+    }
+}
+static void motion(int side, float at) {
+    const wing_t *g = &wing[side];
+    airy_canopy_surface_t o = {g->x, g->y, g->w, g->h, g->px}, a = o, b = o;
+    a.pixels = layer[side][0]; b.pixels = layer[side][1];
+    airy_canopy_motion_frame(&o, &a, &b, side == 0, sw / 2.0f - g->x, 360.0f - g->y, at);
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "frame";
     const int n = argc > 2 ? atoi(argv[2]) : 1;
@@ -103,15 +120,20 @@ int main(int argc, char **argv) {
         airy_canopy_wing_region(sw, 720, side == 0, 1.0f, &wing[side].x, &wing[side].y, &wing[side].w, &wing[side].h);
         wing[side].px = calloc((size_t)wing[side].w * wing[side].h, 4);
     }
+    for (int i = 0; i < 4; i++) layer[i / 2][i % 2] = calloc((size_t)wing[i / 2].w * wing[i / 2].h, 4);
     airy_canopy_panel_t l, r;
     uint64_t now = 100000;
     refresh(0, now, &l, &r);
     if (strcmp(mode, "base0")) { paint(0, &l); paint(1, &r); }       /* first paint fills the caches */
 
+    layers(0, &l); layers(1, &r);
+
     static uint32_t fb[720][1280];
     for (int i = 1; i <= n; i++) {
         now += 250;
         if (!strcmp(mode, "warm")) { paint(0, &l); paint(1, &r); }
+        else if (!strcmp(mode, "layers")) { layers(0, &l); layers(1, &r); }
+        else if (!strcmp(mode, "motion")) { motion(0, 420.0f * i / n); motion(1, 420.0f * i / n); }
         else if (!strcmp(mode, "flight")) { refresh(i, now, &l, &r); paint(0, &l); paint(1, &r); }
         else if (!strcmp(mode, "parse")) { screen(i); airy_fc_osd_parse(&grid[0][0], ROWS, COLS, "BTFL", now, now, &fc); }
         else if (!strcmp(mode, "mask")) {

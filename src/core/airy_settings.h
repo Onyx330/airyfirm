@@ -17,7 +17,6 @@ typedef enum {
     AIRY_PROFILE_RACE,
     AIRY_PROFILE_CLEAN,
     AIRY_PROFILE_CUSTOM, /* the original Ripples per-element OSD settings */
-    AIRY_PROFILE_CANOPY,
     AIRY_PROFILE_COUNT
 } airy_profile_t;
 
@@ -52,10 +51,12 @@ typedef struct {
     bool diag_enabled;
     airy_diag_level_t diag_level;
     airy_diag_pos_t diag_pos;
-    bool canopy_hud;
+    /* OSD View: false Normal (the goggle's own OSD as the profile says, and all
+     * of Betaflight's), true Full Canopy. Apart from the profile on purpose:
+     * coming back from the Canopy is never another OSD than before. */
+    bool canopy;
     bool canopy_boot;
     bool canopy_43;     /* wings on a centred 4:3 area (default) or on 16:9; the HUD only */
-    bool canopy_hybrid; /* keep FC DisplayPort OSD, show only RF wing */
     bool diag_v3; /* opt-in: retain the legacy overlay until layout is saved */
 } airy_setting_t;
 
@@ -73,11 +74,18 @@ airy_diag_level_t airy_diag_level_from_long(long v);
 bool airy_parse_long_strict(const char *text, long *out);
 airy_diag_pos_t airy_diag_pos_from_long(long v);
 
-/* Load from / save to an ini file. A file without an [airy] section (an
+/* Files of older versions: the Canopy was profile 4, with canopy_hud and
+ * canopy_hybrid (default 1) beside it. Full becomes Full Canopy; Hybrid, or the
+ * HUD off, becomes Normal; the profile before it was not kept, so it is Custom
+ * (every element's own Show setting). The old keys stay in the file; "osd_view"
+ * decides once it is there.
+ *
+ * Load from / save to an ini file. A file without an [airy] section (an
  * original Ripples setting.ini) loads as the defaults, which keep the
  * original OSD behaviour (Custom profile = the existing element settings). */
 void airy_settings_load(airy_setting_t *s, const char *ini_file);
 int airy_settings_put_profile(airy_setting_t *s, airy_profile_t v, const char *ini_file);
+int airy_settings_put_canopy(airy_setting_t *s, bool full, const char *ini_file);
 int airy_settings_put_theme(airy_setting_t *s, airy_theme_t v, const char *ini_file);
 int airy_settings_put_diag_enabled(airy_setting_t *s, bool v, const char *ini_file);
 int airy_settings_put_diag_level(airy_setting_t *s, airy_diag_level_t v, const char *ini_file);

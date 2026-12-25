@@ -66,8 +66,6 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     } else if (fc_ok && fc->pack_v.have) {
         fmt_float(buf, sizeof(buf), fc->pack_v.value, fc->pack_v.value >= 10 ? 1 : 2);
         figure(&l->figures[0], true, buf, "V", stale);
-    } else {
-        figure(&l->figures[0], false, "", "V", true);
     }
     if (l->figures[0].known) { l->figures[0].alert = (uint8_t)alert; l->figures[0].blink = blink; }
     if (fc_ok && fc->amps.have) {
@@ -75,14 +73,16 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
         figure(&l->figures[1], true, buf, "A", stale);
     }
     const bool have_cell = fc_ok && fc->cell_v.have;
-    track(&l->tracks[0], "CELL", have_cell, have_cell ? airy_fc_cell_level(fc->cell_v.value) : 0,
-          AIRY_CANOPY_SEGS_MAIN, false, stale);
+    /* A bar exists only with a reading behind it: none is drawn empty. */
+    if (have_cell) {
+        track(&l->tracks[0], "CELL", true, airy_fc_cell_level(fc->cell_v.value), AIRY_CANOPY_SEGS_MAIN, false, stale);
+        track(&l->tracks[1], "SAG", true, airy_fc_sag_level(fc), AIRY_CANOPY_SEGS_MAIN, true, stale);
+    }
     if (have_cell && alert) {
         /* A warning's CELL track never reads empty (kWarnedCellLevel). */
         if (l->tracks[0].level < 0.12f) l->tracks[0].level = 0.12f;
         l->tracks[0].alert = (uint8_t)alert; l->tracks[0].blink = blink;
     }
-    track(&l->tracks[1], "SAG", have_cell, airy_fc_sag_level(fc), AIRY_CANOPY_SEGS_MAIN, true, stale);
     /* The state slot: DISARMED when Betaflight shows it; the pack warning
      * taking turns with it every 1.2 s. ARMED is never asserted. */
     if (fc_ok && fc->disarmed) snprintf(l->state, sizeof(l->state), "DISARMED");
@@ -115,10 +115,10 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     }
     if (!l->rows[0].nparts) {
         if (fc && fc->status == AIRY_FC_UNSUPPORTED && m && m->fc[0]) {
-            snprintf(buf, sizeof(buf), "%s --", m->fc);
+            snprintf(buf, sizeof(buf), "%s N/A", m->fc);
             text(&l->rows[0], buf, 0, 0);
         } else {
-            text(&l->rows[0], "FC --", 0, 0);
+            text(&l->rows[0], "FC N/A", 0, 0);
         }
     }
     l->rows[1].shown = true;
@@ -127,24 +127,21 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
         const int c = s->goggle_temp_decic / 10;
         snprintf(buf, sizeof(buf), "%dC", c);
         text(&l->rows[1], buf, temperature_alert(c), 0);
-    } else {
-        text(&l->rows[1], "--C", 0, 0);
     }
     if (s && s->input_mv > 500) {
         snprintf(buf, sizeof(buf), "%d.%dV", s->input_mv / 1000, (s->input_mv % 1000) / 100);
         text(&l->rows[1], buf, 0, 16);
     }
+    l->rows[1].shown = l->rows[1].nparts > 0;
 
     /* ---- RIGHT: the links, kestrel-gnd's default layout ----
-     * big Speed, small Distance, RC and VIDEO tracks;
-     * the air unit's row and the video row. Only what was
-     * received or read is shown, no estimates. */
+     * big Speed, small Distance, the control and the video link's tracks; the
+     * air unit's row and the video row. Only what was received or read is
+     * shown, no estimates; what has no reading now is not there at all. */
     const bool hdzero = s && s->source == AIRY_SRC_HDZERO;
     if (fc_ok && fc->speed_kmh.have) {
         fmt_float(buf, sizeof(buf), fc->speed_kmh.value, 0);
         figure(&r->figures[0], true, buf, "km/h", stale);
-    } else {
-        figure(&r->figures[0], false, "", "km/h", true);
     }
     if (fc_ok && fc->dist_m.have) {
         const float d = fc->dist_m.value;
@@ -154,25 +151,32 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     /* No link dB (fpvOS's second small figure): the DM5680 gives an RSSI code
      * without a published scale, so any dB would be invented. The codes are in
      * Diagnostics as RAW. */
-    /* The control link (kestrel-gnd: RC, "RC --" where the FC shows none). */
-    const bool have_lq = fc_ok && fc->lq_pct.have;
-    track(&r->tracks[0], have_lq ? "RC LQ" : "RC --", have_lq, have_lq ? fc->lq_pct.value / 100.0f : 0,
-          AIRY_CANOPY_SEGS_MAIN, false, have_lq && stale);
-    /* VIDEO: the receiver's video link quality (0..8) on the thin track,
-     * amber from 3, red from 1 (kestrel-gnd's link warning colours). */
-    const int vlq = hdzero && s->vlq >= 0 && s->vlq <= 8 ? s->vlq : -1;
-    track(&r->tracks[1], "VIDEO", vlq >= 0, vlq / 8.0f, AIRY_CANOPY_SEGS_THIN, true, false);
-    if (vlq >= 0) r->tracks[1].link_alert = (uint8_t)(vlq <= 1 ? 2 : vlq <= 3 ? 1 : 0);
-    /* The air unit: frequency, TX power (Betaflight's VTX element, when the
-     * pilot shows it), temperature level. */
-    r->rows[0].shown = true;
+    /* The control link, as Betaflight's OSD shows it. */
+    if (fc_ok && fc->lq_pct.have)
+        track(&r->tracks[0], "RC LQ", true, fc->lq_pct.value / 100.0f, AIRY_CANOPY_SEGS_MAIN, false, stale);
+    /* The video link, 0 worst .. 8 best, under the name of what it is; amber
+     * from 3, red from 1 (kestrel-gnd's link warning colours):
+     *   DLQ  the receiver's own figure (DM5680), the better of the two: the
+     *        goggle shows the better one's picture;
+     *   VLQ  else the goggle's: VTX configuration packets it got in a second. */
+    int dlq = -1;
+    for (int i = 0; hdzero && m && i < 2; i++)
+        if (airy_fresh(m->rx[i].rssi_at, now) && m->rx[i].dlq <= 8 && m->rx[i].dlq > dlq) dlq = m->rx[i].dlq;
+    const int vlq = hdzero && s->vlq >= 0 && s->vlq <= 8 ? s->vlq : -1, q = dlq >= 0 ? dlq : vlq;
+    if (q >= 0) {
+        track(&r->tracks[1], dlq >= 0 ? "DLQ" : "VLQ", true, q / 8.0f, AIRY_CANOPY_SEGS_THIN, true, false);
+        r->tracks[1].link_alert = (uint8_t)(q <= 1 ? 2 : q <= 3 ? 1 : 0);
+    }
+    /* The channel the goggle is tuned to (not a report of the VTX), the power
+     * label as Betaflight's VTX element has it (a name out of the VTX table, no
+     * measurement: no "mW"), the VTX's temperature level. */
     r->rows[0].icon = AIRY_CANOPY_ICON_DRONE;
-    if (hdzero && s->channel_mhz > 0) snprintf(buf, sizeof(buf), "VTX %dMHz", s->channel_mhz);
-    else if (hdzero && s->channel[0]) snprintf(buf, sizeof(buf), "VTX %s", s->channel);
-    else snprintf(buf, sizeof(buf), "VTX --");
+    buf[0] = 0;
+    if (hdzero && s->channel[0] && s->channel_mhz > 0) snprintf(buf, sizeof(buf), "%s %dMHz", s->channel, s->channel_mhz);
+    else if (hdzero && s->channel[0]) snprintf(buf, sizeof(buf), "%s", s->channel);
     text(&r->rows[0], buf, 0, 0);
     if (fc_ok && fc->have_vtx_pwr) {
-        snprintf(buf, sizeof(buf), " \xe2\x80\xa2 %s", fc->vtx_pit ? "PIT" : fc->vtx_pwr);
+        snprintf(buf, sizeof(buf), "%s%s%s", r->rows[0].nparts ? " \xe2\x80\xa2 " : "", fc->vtx_pit ? "" : "PWR ", fc->vtx_pit ? "PIT" : fc->vtx_pwr);
         text(&r->rows[0], buf, 0, 0);
     }
     /* The VTX reports a temperature level 0..8, not degrees, and which
@@ -180,23 +184,22 @@ void airy_canopy_bind(const airy_diag_snapshot_t *s, const airy_metrics_t *m,
     if (hdzero && (s->vtx_temp_raw & 0x80)) {
         const int level = (s->vtx_temp_raw & 0x0F) > 8 ? 8 : s->vtx_temp_raw & 0x0F;
         const bool heat = (s->vtx_temp_raw & 0x40) != 0;      /* it has cut its power */
-        if (heat) snprintf(buf, sizeof(buf), " \xe2\x80\xa2 HOT");
-        else snprintf(buf, sizeof(buf), " \xe2\x80\xa2 T%d/8", level);
+        if (heat) snprintf(buf, sizeof(buf), "%s%s", r->rows[0].nparts ? " \xe2\x80\xa2 " : "", "HOT");
+        else snprintf(buf, sizeof(buf), "%sT%d/8", r->rows[0].nparts ? " \xe2\x80\xa2 " : "", level);
         text(&r->rows[0], buf, heat ? 2 : level == 8 ? 1 : 0, 0);
     }
-    /* The video row, as kestrel-gnd's rate_line: rate, latency, mode. Neither
-     * the received rate nor the latency can be measured here: N/A, never a
-     * nominal figure. */
-    r->rows[1].shown = true;
+    r->rows[0].shown = r->rows[0].nparts > 0;
+    /* The video row: the camera mode the VTX reported. Rate and latency
+     * (kestrel-gnd's rate_line) cannot be measured on this hardware, so they
+     * have no place here; Diagnostics says so. */
     r->rows[1].icon = AIRY_CANOPY_ICON_GOGGLES;
     const char *mode = airy_diag_video_mode_name(s ? s->cam_mode : -1);
-    const bool mode_known = hdzero && s->cam_reported && mode[0] != 'N';
-    snprintf(buf, sizeof(buf), "Mbps N/A \xe2\x80\xa2 ms N/A \xe2\x80\xa2 %s", mode_known ? mode : "--");
-    text(&r->rows[1], buf, 0, 0);
+    if (hdzero && s->cam_reported && mode[0] != 'N') text(&r->rows[1], mode, 0, 0);
+    r->rows[1].shown = r->rows[1].nparts > 0;
     /* The right blade's word when the picture is not locked (kestrel: IDLE,
      * the panel dimmed to its idle floor, holding the last readings). */
     if (hdzero && !s->llock) {
-        snprintf(r->state, sizeof(r->state), "IDLE");
+        snprintf(r->state, sizeof(r->state), "NO LOCK");
         r->dim = r->rail_dim = 0.5f;
     }
 }

@@ -155,7 +155,7 @@ static void test_phase4(void) {
     put(12, 21, "DISARMED");
     parse(&t, "BTFL", 1000, 1000);
     assert(t.dist_m.have && near(t.dist_m.value, 120));
-    assert(t.have_vtx_pwr && !strcmp(t.vtx_pwr, "25mW") && !t.vtx_pit);
+    assert(t.have_vtx_pwr && !strcmp(t.vtx_pwr, "25") && !t.vtx_pit);
     assert(t.warn_level == 2 && !strcmp(t.warn, "FAILSAFE") && t.disarmed);
     /* km with decimals; a label that is not a number; pit mode. */
     clear();

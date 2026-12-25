@@ -49,6 +49,10 @@
 // AIRYFIRM profiles: effective visibility of a goggle-native OSD element.
 // Custom returns the stored per-element Show setting unchanged.
 static inline airy_vis_t osd_elem_vis(int element) {
+    // Full Canopy on screen: only the warnings of the goggle's own OSD stay. The
+    // moment it is not (airy_canopy_on), all of the pilot's elements are back.
+    if (airy_canopy_on() && !airy_profile_is_critical(element))
+        return AIRY_VIS_HIDE;
     return airy_profile_visibility(g_setting.airy.profile, element,
                                    g_setting.osd.element[element].show);
 }
@@ -57,6 +61,8 @@ static inline bool osd_elem_shown(int element) {
 }
 // AIRYFIRM V0.6.1: power/thermal warnings override every display preference.
 static inline bool osd_warning_shown(int element, bool osd_visible, bool active, bool critical) {
+    if (airy_canopy_on() && !airy_profile_is_critical(element)) // as a profile that hides it: an active warning still shows it
+        return active && (osd_visible || critical);
     return airy_warning_element_visible(g_setting.airy.profile, element,
                                         g_setting.osd.element[element].show,
                                         osd_visible, active, critical);
@@ -223,12 +229,9 @@ void osd_llock_show(bool bShow) {
 void osd_rec_show(bool bShow) {
     char buf[128];
 
-    // The Canopy shows REC on its left wing. Without that wing on screen
-    // (Hybrid, a message under it, HUD off) recording had no sign at all.
-    int x, y, w, h;
-    const uint32_t *px;
-    const bool rec_unseen = g_setting.airy.profile == AIRY_PROFILE_CANOPY && dvr_is_recording &&
-                            !airy_canopy_view_wing(is_fhd, true, &x, &y, &w, &h, &px);
+    // The Canopy shows REC on its left wing. Without that wing on screen (on its
+    // way, or a message under it) recording had no sign at all.
+    const bool rec_unseen = airy_canopy_on() && dvr_is_recording && !airy_canopy_view_settled(is_fhd, true);
 
     if (!bShow || !(osd_elem_shown(OSD_GOGGLE_SD_REC) || rec_unseen)) {
         lv_obj_add_flag(g_osd_hdzero.sd_rec[is_fhd], LV_OBJ_FLAG_HIDDEN);
@@ -618,7 +621,7 @@ void osd_channel_show(bool bShow) {
     // The tag is up for a few seconds after a change only (channel_osd_mode).
     // The Canopy hides the goggle's permanent elements, but without this answer
     // to the dial a channel change could not be confirmed there.
-    const bool tag = osd_elem_shown(OSD_GOGGLE_CHANNEL) || g_setting.airy.profile == AIRY_PROFILE_CANOPY;
+    const bool tag = osd_elem_shown(OSD_GOGGLE_CHANNEL) || airy_canopy_on();
     if (channel_osd_mode & 0x80 || (bShow && channel_osd_mode && tag)) {
         lv_label_set_text(g_osd_hdzero.channel[is_fhd], buf);
         lv_obj_set_style_text_color(g_osd_hdzero.channel[is_fhd], color, 0);
@@ -1555,7 +1558,7 @@ void osd_signal_update() {
  *                               "top", "menu", "stats", "dead" (the VTX repeats the
  *                               last rows), "silent", "unlocked",
  *                               "source=N" (source_t), "profile=N",
- *                               "hybrid=0|1", "ratio43=0|1", "cam43=0|1",
+ *                               "view=0|1", "nosignal", "dlq=0..8", "ratio43=0|1", "cam43=0|1",
  *                               "mode=HEX" (camTypeDetect).
  *                               What thread_osd has drawn and where the wings
  *                               are is written to FILE.out. */
@@ -1565,6 +1568,7 @@ static int emu_chaos_phase(void) {
     return (int)((time(NULL) / 4) % 9);
 }
 
+#include "emulator/dm5680_emu.h"
 static char emu_ctl[512];
 static bool emu_ctl_read(void) {
     const char *path = getenv("AIRY_CANOPY_EMU_CONTROL");
@@ -1594,8 +1598,10 @@ static const char *emu_ctl_get(const char *key) {
 static void emu_ctl_apply(void) {
     const char *v;
     if ((v = emu_ctl_get("source="))) g_source_info.source = (source_t)atoi(v);
-    if ((v = emu_ctl_get("profile="))) g_setting.airy.profile = (airy_profile_t)atoi(v);
-    if ((v = emu_ctl_get("hybrid="))) g_setting.airy.canopy_hybrid = atoi(v) != 0;
+    if ((v = emu_ctl_get("view="))) g_setting.airy.canopy = atoi(v) != 0;
+    if ((v = emu_ctl_get("profile="))) g_setting.airy.profile = airy_profile_from_long(atoi(v));
+    airy_emu_no_signal = emu_ctl_get("nosignal") != NULL;
+    if ((v = emu_ctl_get("dlq="))) airy_emu_dlq = (uint8_t)atoi(v);
     if ((v = emu_ctl_get("ratio43="))) g_setting.airy.canopy_43 = atoi(v) != 0;
     /* What is on screen: the cells thread_osd drew last, and the wings. */
     char path[256], tmp[264];

@@ -23,7 +23,6 @@ static btn_group_t btn_group_format;
 static btn_group_t btn_group_bitrate_scale;
 static btn_group_t btn_group_rate_control;
 static btn_group_t btn_group_record_osd;
-static btn_group_t btn_group_airyfirm_mode;
 static btn_group_t btn_group_file_naming;
 static btn_group_t btn_group_rolling;
 static slider_group_t slider_group_stop_delay;
@@ -39,7 +38,6 @@ enum {
     ROW_VBR_QUALITY,
     ROW_VBR_MAX_QP,
     ROW_RECORD_OSD,
-    ROW_AIRYFIRM_MODE,
     ROW_NAMING_SCHEME,
     ROW_ROLLING,
     ROW_STOP_DELAY,
@@ -50,15 +48,6 @@ enum {
 };
 
 _Static_assert(ROW_COUNT <= MAX_PANELS, "page_record has more rows than MAX_PANELS");
-
-// AIRYFIRM V0.6.1: short row label (V0.6's "AIRYFIRM / Recording Mode"
-// scrolled over the first option) and visible feedback for modes that stay
-// disabled until their hardware behaviour is verified.
-#define AIRY_REC_MODE_LABEL      "AIRY Rec Mode"
-#define AIRY_REC_MODE_UNAVAIL    "Unavailable"
-#define AIRY_REC_MODE_NOTICE_MS  2500
-#define AIRY_REC_MODE_NOTICE_HEX 0xFFB000u /* amber */
-static lv_timer_t *rec_mode_notice_timer = NULL;
 
 static bool stop_delay_focused = false;
 static bool stop_delay_changed = false;
@@ -72,8 +61,8 @@ static lv_coord_t row_dsc[] = {UI_RECORD_ROWS};
 
 // The note sits in the last grid row with a span of one: it is START-aligned,
 // so the span only bounds the cell LVGL reads; the wrapped text still flows
-// below. ROW_RECORD_NOTE + span must stay inside UI_RECORD_ROWS (AIRYFIRM
-// V0.6.1: the AIRYFIRM mode row had pushed a 2-row note past the template).
+// below. ROW_RECORD_NOTE + span must stay inside UI_RECORD_ROWS (a 2-row
+// note once ran past the template).
 #define RECORD_NOTE_ROW_SPAN 1
 _Static_assert(ROW_RECORD_NOTE + RECORD_NOTE_ROW_SPAN <= GRID_DSC_TRACKS(row_dsc),
                "page_record note cell exceeds UI_RECORD_ROWS");
@@ -124,41 +113,6 @@ static void update_vbr_max_qp_label() {
     else
         snprintf(buf, sizeof(buf), "%d", g_setting.record.vbr_max_qp);
     lv_label_set_text(slider_group_vbr_max_qp.label, buf);
-}
-
-static bool airyfirm_mode_available(int mode) {
-    if (mode == AIRYFIRM_RECORD_DUAL_DVR)
-        return false;
-    if (mode == AIRYFIRM_RECORD_NO_OSD)
-        return AIRYFIRM_NO_OSD_AVAILABLE && g_setting.record.format_ts;
-    return true;
-}
-
-// Grey out the options that cannot be selected right now.
-static void update_airyfirm_mode_availability() {
-    for (int i = 0; i < btn_group_airyfirm_mode.valid; i++) {
-        if (airyfirm_mode_available(i))
-            lv_obj_clear_state(btn_group_airyfirm_mode.btn_a[i].label, STATE_DISABLED);
-        else
-            lv_obj_add_state(btn_group_airyfirm_mode.btn_a[i].label, STATE_DISABLED);
-    }
-}
-
-static void rec_mode_notice_timer_cb(struct _lv_timer_t *timer) {
-    (void)timer;
-    lv_timer_pause(rec_mode_notice_timer);
-    lv_label_set_text(btn_group_airyfirm_mode.label, AIRY_REC_MODE_LABEL);
-    lv_obj_set_style_text_color(btn_group_airyfirm_mode.label, lv_color_hex(TEXT_COLOR_DEFAULT), 0);
-}
-
-// Tell the user why the selection snapped back to With OSD.
-static void show_rec_mode_unavailable() {
-    lv_label_set_text(btn_group_airyfirm_mode.label, AIRY_REC_MODE_UNAVAIL);
-    lv_obj_set_style_text_color(btn_group_airyfirm_mode.label, lv_color_hex(AIRY_REC_MODE_NOTICE_HEX), 0);
-    if (rec_mode_notice_timer) {
-        lv_timer_reset(rec_mode_notice_timer);
-        lv_timer_resume(rec_mode_notice_timer);
-    }
 }
 
 static void update_visibility() {
@@ -216,11 +170,6 @@ static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_slider_item(&slider_group_vbr_quality, cont, _lang("VBR Quality"), VBR_QUALITY_MAX, g_setting.record.vbr_quality, ROW_VBR_QUALITY);
     create_slider_item(&slider_group_vbr_max_qp, cont, _lang("VBR Max QP"), VBR_MAX_QP_MAX, g_setting.record.vbr_max_qp, ROW_VBR_MAX_QP);
     create_btn_group_item(&btn_group_record_osd, cont, 2, _lang("Record OSD"), _lang("Yes"), _lang("No"), "", "", ROW_RECORD_OSD);
-    create_btn_group_item(&btn_group_airyfirm_mode, cont, 3, AIRY_REC_MODE_LABEL, "With OSD", "No OSD", "Dual DVR", "", ROW_AIRYFIRM_MODE);
-    if (!rec_mode_notice_timer) {
-        rec_mode_notice_timer = lv_timer_create(rec_mode_notice_timer_cb, AIRY_REC_MODE_NOTICE_MS, NULL);
-        lv_timer_pause(rec_mode_notice_timer);
-    }
     create_btn_group_item(&btn_group_file_naming, cont, 3, _lang("Naming Scheme"), _lang("Digits"), _lang("Date"), "ELRS", "", ROW_NAMING_SCHEME);
     create_btn_group_item(&btn_group_rolling, cont, 2, _lang("Rolling Recording"), _lang("Off"), _lang("On"), "", "", ROW_ROLLING);
     // Leave extra space between the long row label and its first selection arrow.
@@ -232,7 +181,7 @@ static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
     create_label_item(cont, buf, 1, ROW_BACK, 1);
 
     lv_obj_t *note = lv_label_create(cont);
-    snprintf(buf, sizeof(buf), "%s.\n%s.\nAIRYFIRM: No OSD requires validated build; Dual DVR unavailable.",
+    snprintf(buf, sizeof(buf), "%s.\n%s.\nRecord OSD No: clean video in the file. One recording at a time: the hardware has one video input.",
              _lang("CBR keeps file size steady but quality varies with scene complexity; VBR treats bitrate as a ceiling for steadier quality and smaller files, with higher write peaks"),
              _lang("VBR Quality uses the encoder scale 0-13; Max QP is the quality floor (lower is better but creates larger files), and 40 is the suggested value"));
     lv_label_set_text(note, buf);
@@ -252,8 +201,6 @@ static lv_obj_t *page_record_create(lv_obj_t *parent, panel_arr_t *arr) {
     update_vbr_quality_label();
     update_vbr_max_qp_label();
     btn_group_set_sel(&btn_group_record_osd, g_setting.record.osd ? 0 : 1);
-    btn_group_set_sel(&btn_group_airyfirm_mode, g_setting.record.airyfirm_mode);
-    update_airyfirm_mode_availability();
     btn_group_set_sel(&btn_group_file_naming, g_setting.record.naming);
     btn_group_set_sel(&btn_group_rolling, g_setting.record.rolling ? 1 : 0);
     update_stop_delay_label();
@@ -297,10 +244,6 @@ static void page_record_exit_vbr_max_qp() {
 }
 
 static void page_record_exit() {
-    // The page and label persist in LVGL's menu, but its temporary notice
-    // must not remain visible if the user returns before the timer expires.
-    if (rec_mode_notice_timer)
-        rec_mode_notice_timer_cb(rec_mode_notice_timer);
     if (stop_delay_focused) {
         page_record_exit_stop_delay();
     }
@@ -386,13 +329,6 @@ static void page_record_on_click(uint8_t key, int sel) {
         btn_group_toggle_sel(&btn_group_format);
         g_setting.record.format_ts = btn_group_get_sel(&btn_group_format);
         settings_put_bool("record", "format_ts", g_setting.record.format_ts);
-        if (!g_setting.record.format_ts &&
-            g_setting.record.airyfirm_mode == AIRYFIRM_RECORD_NO_OSD) {
-            g_setting.record.airyfirm_mode = AIRYFIRM_RECORD_WITH_OSD;
-            btn_group_set_sel(&btn_group_airyfirm_mode, AIRYFIRM_RECORD_WITH_OSD);
-            ini_putl("record", "airyfirm_mode", AIRYFIRM_RECORD_WITH_OSD, SETTING_INI);
-        }
-        update_airyfirm_mode_availability();
     } else if (sel == ROW_RECORD_BITRATE) {
         btn_group_toggle_sel(&btn_group_bitrate_scale);
         g_setting.record.bitrate_scale = bitrate_btn_to_setting[btn_group_get_sel(&btn_group_bitrate_scale)];
@@ -416,19 +352,6 @@ static void page_record_on_click(uint8_t key, int sel) {
         btn_group_toggle_sel(&btn_group_record_osd);
         g_setting.record.osd = !btn_group_get_sel(&btn_group_record_osd);
         settings_put_bool("record", "osd", g_setting.record.osd);
-    } else if (sel == ROW_AIRYFIRM_MODE) {
-        btn_group_toggle_sel(&btn_group_airyfirm_mode);
-        /* Both independent modes need proof of a clean VI path that leaves
-         * the FPGA's live OSD intact. Never persist an unavailable mode. */
-        int selected = btn_group_get_sel(&btn_group_airyfirm_mode);
-        if (!airyfirm_mode_available(selected)) {
-            LOGI("AIRYFIRM recording mode unavailable");
-            btn_group_set_sel(&btn_group_airyfirm_mode, AIRYFIRM_RECORD_WITH_OSD);
-            show_rec_mode_unavailable();
-        } else {
-            g_setting.record.airyfirm_mode = selected;
-            ini_putl("record", "airyfirm_mode", selected, SETTING_INI);
-        }
     } else if (sel == ROW_NAMING_SCHEME) {
         btn_group_toggle_sel(&btn_group_file_naming);
         g_setting.record.naming = btn_group_get_sel(&btn_group_file_naming);

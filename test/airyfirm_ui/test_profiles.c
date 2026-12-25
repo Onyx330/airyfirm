@@ -141,7 +141,7 @@ static void test_migration_and_persistence(void) {
     assert(!s.diag_enabled);
     assert(s.diag_level == AIRY_DIAG_COMPACT);
     assert(s.diag_pos == AIRY_DIAG_POS_TOP_RIGHT);
-    assert(s.canopy_hybrid); /* Original FC OSD remains primary by default. */
+    assert(!s.canopy);       /* the original OSD, until the pilot chooses the Canopy */
     assert(s.canopy_43);     /* the Canopy is on 4:3 by default, whatever the OSD mode (1 = 16:9 here) */
 
     /* Round trip. */
@@ -150,13 +150,16 @@ static void test_migration_and_persistence(void) {
     assert(airy_settings_put_diag_enabled(&s, true, ini));
     assert(airy_settings_put_diag_level(&s, AIRY_DIAG_ADVANCED, ini));
     assert(airy_settings_put_diag_pos(&s, AIRY_DIAG_POS_BOTTOM_LEFT, ini));
-    assert(ini_putl("airy", "canopy_hybrid", 1, ini));
+    assert(airy_settings_put_canopy(&s, true, ini));
     assert(ini_putl("airy", "canopy_43", 0, ini));
     airy_setting_t r;
     airy_settings_load(&r, ini); /* "restart" */
     assert(r.profile == AIRY_PROFILE_RACE && r.theme == AIRY_THEME_WHITE && r.diag_enabled &&
            r.diag_level == AIRY_DIAG_ADVANCED && r.diag_pos == AIRY_DIAG_POS_BOTTOM_LEFT);
-    assert(r.canopy_hybrid && !r.canopy_43);
+    assert(r.canopy && !r.canopy_43); /* the view and the profile do not touch each other */
+    assert(airy_settings_put_canopy(&r, false, ini));
+    airy_settings_load(&r, ini);
+    assert(!r.canopy && r.profile == AIRY_PROFILE_RACE);
 
     /* Unrelated settings untouched. */
     assert(ini_getl("osd", "embedded_mode", -1, ini) == 1);
@@ -175,6 +178,38 @@ static void test_migration_and_persistence(void) {
     assert(r.diag_enabled && r.diag_level == AIRY_DIAG_ADVANCED);
 }
 
+/* Files of older versions: Hybrid (also where only its default said so) and the
+ * HUD switched off are Normal; Full stays the Canopy. */
+static void test_old_canopy_files(void) {
+    static const struct { const char *airy; bool canopy; airy_profile_t profile; } t[] = {
+        {"profile=4\n", false, AIRY_PROFILE_CUSTOM},
+        {"profile=4\ncanopy_hud=1\ncanopy_hybrid=1\n", false, AIRY_PROFILE_CUSTOM},
+        {"profile=4\ncanopy_hud=1\ncanopy_hybrid=0\n", true, AIRY_PROFILE_CUSTOM},
+        {"profile=4\ncanopy_hybrid=0\n", true, AIRY_PROFILE_CUSTOM},
+        {"profile=4\ncanopy_hud=0\ncanopy_hybrid=0\n", false, AIRY_PROFILE_CUSTOM},
+        {"profile=4\ncanopy_hybrid=abc\n", false, AIRY_PROFILE_CUSTOM},
+        {"profile=1\ncanopy_hud=1\ncanopy_hybrid=0\n", false, AIRY_PROFILE_RACE},
+        {"profile=2\nosd_view=1\ncanopy_hybrid=1\n", true, AIRY_PROFILE_CLEAN},
+        {"profile=4\nosd_view=0\ncanopy_hybrid=0\n", false, AIRY_PROFILE_CUSTOM},
+        {"profile=0\nosd_view=7\n", false, AIRY_PROFILE_FREESTYLE},
+    };
+    for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        char f[200];
+        snprintf(f, sizeof(f), "[osd]\nelement_vlq_show=false\n[airy]\n%stheme=3\ncanopy_boot=0\n", t[i].airy);
+        write_file(f);
+        airy_setting_t s, r;
+        airy_settings_load(&s, ini);
+        assert(s.canopy == t[i].canopy && s.profile == t[i].profile);
+        assert(s.theme == AIRY_THEME_WHITE && !s.canopy_boot);   /* the pilot's other settings stay */
+        /* A new profile over the old file must not change the view. */
+        assert(airy_settings_put_profile(&s, AIRY_PROFILE_FREESTYLE, ini));
+        airy_settings_load(&r, ini);
+        assert(r.canopy == t[i].canopy && r.profile == AIRY_PROFILE_FREESTYLE);
+        ini_gets("osd", "element_vlq_show", "", f, sizeof(f), ini);
+        assert(!strcmp(f, "false"));
+    }
+}
+
 static void test_invalid_stored_values(void) {
     write_file("[airy]\nprofile=7\ntheme=-3\ndiag=5\ndiag_level=9\ndiag_pos=4\ncanopy_hybrid=2\n[osd]\norbit=2\n");
     airy_setting_t s;
@@ -184,7 +219,7 @@ static void test_invalid_stored_values(void) {
     assert(!s.diag_enabled); /* only an explicit 1 enables */
     assert(s.diag_level == AIRY_DIAG_COMPACT);
     assert(s.diag_pos == AIRY_DIAG_POS_TOP_RIGHT);
-    assert(s.canopy_hybrid); /* corrupted mode keeps original FC OSD priority */
+    assert(!s.canopy);
     /* One bad key does not disturb a good one. */
     write_file("[airy]\nprofile=garbage\ntheme=4\n");
     airy_settings_load(&s, ini);
@@ -233,6 +268,7 @@ int main(void) {
     test_invalid_inputs();
     test_repeated_switching_is_stateless();
     test_migration_and_persistence();
+    test_old_canopy_files();
     test_invalid_stored_values();
     unlink(ini);
     puts("test_profiles: all checks passed");

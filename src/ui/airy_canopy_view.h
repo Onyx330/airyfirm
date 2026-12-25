@@ -19,9 +19,18 @@ void airy_canopy_view_show(int layer, bool ratio43,
                            const airy_canopy_panel_t *left, bool show_left,
                            const airy_canopy_panel_t *right, bool show_right,
                            float scale, uint8_t opacity_left, uint8_t opacity_right);
+/* The wings leave the way they came (airy_canopy_motion.h). Call as often as you like. */
 void airy_canopy_view_hide(void);
-/* The wing's last drawn canvas: region and pixels (0xAARRGGBB); false when it
- * is not on screen. For collision tests against the FC OSD. */
+/* Gone at once: another screen, another layer. */
+void airy_canopy_view_drop(void);
+/* Every turn of the UI loop: the next frame of a wing on the move. True when
+ * one has just arrived. */
+bool airy_canopy_view_tick(void);
+/* In its place, not on its way in or out: only then does it stand in for
+ * Betaflight's telemetry and the goggle's REC sign. */
+bool airy_canopy_view_settled(int layer, bool left);
+/* Where the wing stands or is arriving: region and pixels (0xAARRGGBB); false
+ * when it is not on screen or on its way out. For collision tests against the FC OSD. */
 bool airy_canopy_view_wing(int layer, bool left, int *x, int *y, int *w, int *h,
                            const uint32_t **pixels);
 void airy_canopy_view_hide_wing(int layer, bool left);

@@ -31,7 +31,9 @@
 #define EMU_RX_VER   0x0F // receiver firmware version byte
 #define EMU_RSSI_0   90
 #define EMU_RSSI_1   88
-#define EMU_DLQ      100  // downlink quality (0..100)
+#define EMU_DLQ      7    // downlink quality, 0 worst .. 8 best (dm5680.h)
+volatile bool airy_emu_no_signal;             // tests: the air unit is gone
+volatile uint8_t airy_emu_dlq = EMU_DLQ;
 #define EMU_STAT     0
 // Whether the mock reports a locked HDZero channel. 0 = present but no lock, so the
 // app does NOT auto-tune out of the menu on boot/scan (the FPV view still shows the
@@ -72,13 +74,13 @@ static void handle_cmd(int fd, uint8_t cmd) {
         break;
     }
     case 0x11: { // valid-channel request -> report the channel as valid
-        uint8_t d[] = {0x11, 1};
+        uint8_t d[] = {0x11, !airy_emu_no_signal};
         send_resp(fd, d, sizeof(d));
         break;
     }
     case 0x12: { // RSSI request -> rssi0, rssi1, DLQ, Stat, crc(sum of the four)
-        uint8_t crc = (uint8_t)(EMU_RSSI_0 + EMU_RSSI_1 + EMU_DLQ + EMU_STAT);
-        uint8_t d[] = {0x12, EMU_RSSI_0, EMU_RSSI_1, EMU_DLQ, EMU_STAT, crc};
+        uint8_t crc = (uint8_t)(EMU_RSSI_0 + EMU_RSSI_1 + airy_emu_dlq + EMU_STAT);
+        uint8_t d[] = {0x12, EMU_RSSI_0, EMU_RSSI_1, airy_emu_dlq, EMU_STAT, crc};
         send_resp(fd, d, sizeof(d));
         break;
     }

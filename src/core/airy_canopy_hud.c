@@ -86,6 +86,7 @@ typedef struct {
     bool left;
     airy_canopy_frame_t frame;
     int cx1, cy1, cx2, cy2;   /* the surface, in screen coordinates */
+    bool no_text;             /* the ground layer: lay the words out, do not draw them */
 } ctx_t;
 
 /* PerspectiveText::design_advance: in mockup columns at this scale. */
@@ -151,7 +152,7 @@ static const airy_canopy_a8_t *warped_text(const ctx_t *c, const char *text, con
 static void panel_text_span(const ctx_t *c, const char *text, bool left, float x, float y,
                             float size, bool right_align, rgbf_t rgb, float alpha,
                             int x_from, int x_to) {
-    if (!text || !*text || alpha <= 0) return;
+    if (!text || !*text || alpha <= 0 || c->no_text) return;
     size *= c->scale;
     const float advance = airy_canopy_font_advance(text);
     if (advance <= 0) return;
@@ -346,16 +347,25 @@ static const char *row_glyph(int icon) {
 void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, float scale,
                             bool left, const airy_canopy_panel_t *p,
                             const airy_canopy_theme_t *th) {
+    airy_canopy_draw_layers(s, width, height, scale, left, p, th, AIRY_CANOPY_LAYER_ALL);
+}
+
+void airy_canopy_draw_layers(airy_canopy_surface_t *s, int width, int height, float scale,
+                             bool left, const airy_canopy_panel_t *p,
+                             const airy_canopy_theme_t *th, int layers) {
+    const bool on_text = (layers & AIRY_CANOPY_LAYER_TEXT) != 0, on_ground = (layers & AIRY_CANOPY_LAYER_GROUND) != 0;
     if (!s || !s->pixels || !p || !th || !p->visible || width <= 0 || height <= 0 || scale <= 0) return;
     ctx_t cx = {s, width, height, scale, left, airy_canopy_screen_frame(width, height, scale),
-                s->x, s->y, s->x + s->width, s->y + s->height};
+                s->x, s->y, s->x + s->width, s->y + s->height, !on_text};
     const ctx_t *c = &cx;
     const airy_canopy_frame_t *frame = &cx.frame;
     const rgbf_t text = rgb_of(th->text), accent = rgb_of(th->accent), data = rgb_of(th->data);
 
     /* The ground. */
     const airy_canopy_a8_t *g = wedge(width, height, left, scale);
-    if (g) airy_canopy_surface_ground(s, g, th->ground, p->dim * p->shade);
+    /* Not dimmed with the panel (p->dim, no signal): on a display without alpha
+     * half a ground is a grey one, and the dimmed text on it was unreadable. */
+    if (g && on_ground) airy_canopy_surface_ground(s, g, th->ground, p->shade);
 
     /* Sizes are in world units at 1.0x; the frame's rows are at scale. */
 #define BASELINE(size) (512 - (AIRY_CANOPY_TEXT_BIG - (size)) * scale * 0.25f / frame->U)
@@ -414,7 +424,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
     }
 
     /* The right blade's words: inboard end where DISARMED's sits on the left. */
-    if (!left && (!strcmp(p->state, "STANDBY") || !strcmp(p->state, "IDLE")))
+    if (!left && (!strcmp(p->state, "STANDBY") || !strcmp(p->state, "NO LOCK")))
         state_x = 60 + design_advance(c, "DISARMED", AIRY_CANOPY_TEXT_STATE) -
                   design_advance(c, p->state, AIRY_CANOPY_TEXT_STATE);
     const float state_width = design_advance(c, p->state, AIRY_CANOPY_TEXT_STATE);
@@ -435,7 +445,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
     const float bar_x = rec_a + 8, rec_x = bar_x + icons_w;
 
     /* The rails, broken around REC and the state word. */
-    {
+    if (on_ground) {
         float gaps[2][2];
         int ngaps = 0;
         if (bar_on) { gaps[ngaps][0] = rec_a; gaps[ngaps][1] = rec_b; ngaps++; }
@@ -482,7 +492,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
     }
 
     /* The two tracks, their names before them. */
-    {
+    if (on_text) {
         float label_width = 0;
         for (int i = 0; i < AIRY_CANOPY_TRACKS; i++)
             if (p->tracks[i].shown) label_width = fmaxf(label_width, design_advance(c, p->tracks[i].label, AIRY_CANOPY_TEXT_LABEL));
@@ -504,7 +514,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
     }
 
     /* The state word, centred on the rail. */
-    if (p->state[0]) {
+    if (p->state[0] && on_text) {
         const float state_y = 456 + AIRY_CANOPY_TEXT_STATE * scale / frame->U / 2;
         const rgbf_t rgb = p->state_alert ? theme_alert(th, p->state_alert, accent)
                          : (left && p->armed ? accent : rgb3(kRestRgb));
@@ -512,7 +522,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
     }
 
     /* REC: a round red dot (lit half of each second), then the word. */
-    if (rec_on) {
+    if (rec_on && on_text) {
         const airy_canopy_point_t a = P(c, rec_x, 456 - rec_dot / 2), b = P(c, rec_x + rec_dot, 456 + rec_dot / 2);
         if (!p->recording || p->rec_dot) ellipse(c, a, b, rgb3(kAlertRed), p->dim * p->block);
         const float wx = rec_x + rec_dot + rec_sp, ty = 456 + AIRY_CANOPY_TEXT_ROW * scale / frame->U / 2;
@@ -534,7 +544,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
 
     /* The two rows: whose reading it is (an icon in a slot of its own, at the
      * screen edge), then its pieces - on the right blade ending against it. */
-    {
+    if (on_text) {
         const float row_alpha = p->dim * p->block;
         const float igap = 8, icon_slot = 14 * 1.35f * frame->U / frame->UX;
         for (int i = 0; i < AIRY_CANOPY_ROWS; ++i) {
@@ -567,7 +577,7 @@ void airy_canopy_draw_panel(airy_canopy_surface_t *s, int width, int height, flo
             }
         }
     }
-    airy_canopy_surface_finish(s);
+    if (on_ground) airy_canopy_surface_finish(s);
 #undef BASELINE
 }
 

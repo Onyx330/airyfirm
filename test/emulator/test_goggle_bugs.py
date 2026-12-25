@@ -5,10 +5,18 @@ own buttons, judged on the picture (BoxPro emulator).
   test_goggle_bugs.py BUILD_DIR OUT_DIR PART        PART:
     boot:N     N power-ons straight into HDZero, the signal at a random moment: the
                boot screen is really seen each time, and leaves once there is a signal
-    channel    the dial changes the channel: under the boot screen, in the Canopy (Full, Hybrid)
-    craft      Betaflight's craft name in Full and Hybrid; warnings stay
+    channel    the dial changes the channel: under the boot screen, in the Canopy, in Normal
+    craft      Betaflight's craft name in the Canopy and in Normal; warnings stay
     persist    a setting changed and the battery pulled at once: it holds
     diag       "Live Diagnostics: On" is Diagnostics V3, with settings files of older versions too
+    view-menu:N       N times Normal -> Canopy -> Normal by the menu row, each of the four profiles
+    view-channel      Canopy -> another channel -> Normal
+    view-signal       Canopy -> the signal is lost -> Normal; also back in the Canopy
+    view-button       the OSD switched off in the Canopy by the button -> Normal
+    view-mode         Canopy -> camera modes, sources, REC -> Normal
+    view-old          settings files of older versions (Hybrid, HUD off, Full), and a restart
+    view-motion       the wings' way in and out: time, cost, Betaflight's warning always there
+The view parts look at the goggle's own indicators on the picture: before, and after the Canopy.
 A pass here is NOT a pass on the goggle: the FPGA, the panel and the receiver are
 not emulated. Needs Xvfb, xdotool, ImageMagick, python3-pil and numpy."""
 import os, random, re, shutil, subprocess, sys, time
@@ -73,15 +81,101 @@ class Goggle:
         except subprocess.TimeoutExpired: s.app.kill()
         san = [f for f in os.listdir(s.d) if re.match(r"(asan|ubsan)\.", f)]
         if not alive or san: check(False, "%s: alive and clean" % os.path.basename(s.d), "exit=%s %s" % (s.app.returncode, san))
-CANOPY = "profile=4\ncanopy_hud=1\ncanopy_43=1\n"
+CANOPY = "profile=3\nosd_view=1\ncanopy_43=1\n"; NORMAL = CANOPY.replace("osd_view=1", "osd_view=0")
 veil = lambda p: bool((abs(p[60:140, 300:900] - [8, 9, 12]).max(axis=2) <= 3).mean() > .95)   # the boot screen's ground
 tag = lambda p: int(((p[0:40, 560:800] - [127] * 3).__abs__().max(axis=2) > 60).sum())            # ink where the channel tag is
 wing = lambda p: bool((p[540:700, 175:300].max(axis=2) < 60).mean() > .4)                          # the left wing's ground, 4:3
+def ink(p, x0, x1): return (abs(p[0:42, x0:x1] - 127).max(axis=2) > 40)
+def native(p): return np.concatenate([ink(p, 0, 170), ink(p, 1010, 1280)], axis=1)       # fan, lock, VTX temp ... SD, VLQ, antennas; not the clock
+def same(a, b):         # the goggle's Orbit (against burn-in) moves the whole OSD by a few pixels
+    return any(int((np.roll(a, (y, x), (0, 1)) ^ b)[5:-5].sum()) <= max(30, .08 * b.sum()) for y in range(-4, 5) for x in range(-4, 5))
+full_tele = lambda g: any("1250" in r for r in g.grid()) and any("R:1:25" in r for r in g.grid())
+canopy_on = lambda g: wing(g.pic()) and not any("1250" in r for r in g.grid())
+class View:
+    """A goggle in the picture; remembers what its Normal OSD looks like."""
+    def __init__(s, name, airy=None, ref=None, **k):
+        s.g = Goggle(name, (NORMAL + "canopy_boot=0\n") if airy is None else airy, direct=True, **k); s.first = 3; s.g.ctl("source=0"); s.g.ready(); time.sleep(5)
+        s.ref = ref; old = None
+        for _ in range(12 if ref is None else 0):       # the antenna bars need a few answers of the receiver
+            s.ref = native(s.g.pic("0-normal"))
+            if old is not None and same(old, s.ref): break
+            old = s.ref; time.sleep(2.5)
+    def view(s, want):          # by the menu row, however it stands
+        s.g.key("d", .9, 2.2); r = s.g.menu_row(s.first, "OSD View"); s.first = 0
+        if r != want: s.g.key("d", after=.5)
+        s.g.key("d", .9, .8); s.g.key("d", .9, .6)
+    def normal(s, what):        # everything of the goggle's and of Betaflight's is there, no wing
+        ok = s.g.until(lambda: same(native(s.g.pic()), s.ref) and full_tele(s.g) and not wing(s.g.pic()), 12)
+        p = s.g.pic(re.sub(r"\W+", "-", what)); check(ok, what, "" if ok else "goggle ink %d of %d, Betaflight %s, wing %s" % (native(p).sum(), s.ref.sum(), full_tele(s.g), wing(p))); return ok
 try:
-    if PART.startswith("boot"):
+    if PART.startswith("view-menu"):
+        for prof, pn in ((3, "Custom"), (0, "Freestyle"), (1, "Race"), (2, "Clean")):
+            v = View("m%d" % prof, NORMAL.replace("profile=3", "profile=%d" % prof) + "canopy_boot=0\n"); good = 0; N = int(PART.split(":")[1]) if prof == 3 else 2
+            if prof == 3: check(v.ref.sum() > 800, "Custom: the goggle's own indicators are there to begin with", "ink %d" % v.ref.sum())
+            for i in range(N):
+                v.g.ctl("source=0\nratio43=%d" % (i % 2 == 0)); v.view("Full Canopy")
+                ok = v.g.until(lambda: any("1250" in r for r in v.g.grid()) is False and native(v.g.pic()).sum() < 60, 10); v.g.pic("canopy"); v.view("Normal")
+                good += ok and v.normal("%s: Normal is whole again (%d)" % (pn, i + 1))
+            check(good == N, "%s: %d times into the Canopy and out" % (pn, N)); check(v.g.ini_get("airy", "profile") == str(prof), "%s: still the profile" % pn); v.g.off()
+    elif PART == "view-channel":
+        v = View("ch")
+        for i in range(3):
+            v.view("Full Canopy"); check(v.g.until(lambda: canopy_on(v.g), 10), "Canopy on"); v.g.key("s"); v.g.key("d", after=3)
+            check(v.g.ini_get("scan", "channel") == str(i + 2), "channel changed in the Canopy"); v.view("Normal"); v.normal("after a channel change (%d)" % (i + 1))
+        v.g.off()
+    elif PART == "view-signal":
+        v = View("sg")
+        for i in range(2):
+            v.view("Full Canopy"); check(v.g.until(lambda: canopy_on(v.g), 10), "Canopy on"); v.g.ctl("source=0\nnosignal\nsilent\nunlocked"); time.sleep(7); v.g.pic("lost-%d" % i)
+            v.view("Normal"); time.sleep(1.5); p = v.g.pic("lost-normal-%d" % i); check(ink(p, 1010, 1280).sum() > .5 * v.ref[:, 170:].sum() and not wing(p), "signal lost: Normal has the goggle's indicators", "ink %d" % ink(p, 1010, 1280).sum())
+            v.g.ctl("source=0"); v.normal("after the signal came back (%d)" % (i + 1))
+        v.view("Full Canopy"); v.g.ctl("source=0\nnosignal\nsilent\nunlocked"); time.sleep(6); v.g.ctl("source=0"); check(v.g.until(lambda: canopy_on(v.g), 15), "the Canopy is back after a loss"); v.g.off()
+    elif PART == "view-button":
+        v = View("bt"); v.view("Full Canopy"); check(v.g.until(lambda: canopy_on(v.g), 10), "Canopy on"); v.g.key("d", after=1.5)
+        p = v.g.pic("off"); check(not wing(p) and v.g.ini_get("osd", "is_visible") in ("0", "false"), "the button switches the OSD off", str(v.g.ini_get("osd", "is_visible"))); v.view("Normal"); v.normal("Normal chosen while it was off")
+        v.g.key("d", after=1.5); check(native(v.g.pic("off-normal")).sum() < 60, "the button still hides the goggle's own"); v.g.key("d", after=1.5); v.normal("and shows it"); v.g.off()
+    elif PART == "view-mode":
+        v = View("md"); v.view("Full Canopy")
+        for what, ctl in (("540p90", "mode=EE"), ("720p60", "mode=99"), ("4:3 picture", "cam43=1"), ("analog", "source=3"), ("HDMI", "source=1")):
+            v.g.ctl("source=0\n" + ctl if "source" not in ctl else ctl); time.sleep(4); v.g.ctl("source=0"); check(v.g.until(lambda: canopy_on(v.g), 15), "Canopy after " + what); v.view("Normal"); v.normal("after " + what); v.view("Full Canopy")
+        v.g.off()
+    elif PART == "view-old":
+        ref = None
+        for name, airy, can in (("new", "profile=3\nosd_view=0\n", 0), ("hybrid-default", "profile=4\n", 0), ("hybrid", "profile=4\ncanopy_hud=1\ncanopy_hybrid=1\n", 0), ("hud-off", "profile=4\ncanopy_hud=0\ncanopy_hybrid=0\n", 0), ("full", "profile=4\ncanopy_hud=1\ncanopy_hybrid=0\n", 1), ("upstream", "", 0)):
+            v = View(name, airy + "canopy_boot=0\n", ref); ref = v.ref if ref is None else ref
+            if can: check(v.g.until(lambda: canopy_on(v.g), 10), "old file '%s' opens in the Canopy" % name); v.view("Normal"); v.normal("old file '%s', then Normal" % name)
+            else: v.normal("old file '%s' opens in Normal" % name)
+            if name == "hybrid":
+                v.view("Full Canopy"); check(v.g.until(lambda: canopy_on(v.g), 10), "from there into the Canopy"); time.sleep(.5); v.g.app.kill(); v.g.app.wait()
+                v = View(name, "", ref, keep=True); check(v.g.until(lambda: canopy_on(v.g), 10), "battery pulled: starts in the Canopy"); v.view("Normal"); v.normal("after the restart"); check(v.g.ini_get("airy", "canopy_hybrid") == "1", "the old keys are left for older firmware")
+            v.g.off()
+    elif PART == "view-motion":
+        tr = OUT + "/trace"; v = View("mo", env={"AIRY_EMU_TRACE": tr}); g = v.g; lost = seen = 0; gone = []
+        g.ctl("source=0\nwarn=FAIL SAFE\nview=0"); check(g.until(lambda: any("FAIL SAFE" in x for x in g.grid())), "the warning is up before it starts")
+        frames = lambda: open(tr, errors="ignore").read().count("\nA ")
+        for i in range(12):
+            for view in (1, 0):
+                g.ctl("source=0\nwarn=FAIL SAFE\nview=%d\nratio43=%d" % (view, i % 2)); t = time.time(); n = frames(); end = t + 8      # the mock reads its control file now and then
+                while time.time() < end:
+                    if frames() > n: end = min(end, time.time() + 1); n = 10 ** 9
+                    try: r = g.grid(); full = len(r) > 10
+                    except Exception: full = False
+                    if full: seen += 1; bad = not any("FAIL SAFE" in x for x in r); lost += bad; bad and gone.append((i, view, round(time.time() - t, 2)))
+                    time.sleep(.03)
+        check(seen > 200 and lost == 0, "Betaflight's warning is there in every sample, in, out and between", "%d samples, %d without %s" % (seen, lost, gone[:6])); g.ctl("source=0\nview=0"); v.normal("after 12 times in and out"); g.off()
+        a = [l.split()[1:] for l in open(tr, errors="ignore") if l.startswith("A ") and len(l.split()) == 5]; cost = sorted(float(x[3]) for x in a); ins = []; last = {}
+        for t, w, at, _ in a:       # a way in: from its first frame to the one at 420
+            t, at = int(t), float(at); q = last.setdefault(w, [None, 0, 420.])
+            if at < q[2] or q[0] is None: q[0], q[1] = t, 0
+            q[1] += 1
+            if at >= 420 > q[2]: ins.append((t - q[0], q[1]))
+            q[2] = at
+        dur = sorted(x[0] for x in ins); n = sorted(x[1] for x in ins)
+        check(len(ins) == 24 and dur[len(dur) // 2] < 600, "both wings arrive every time", "%d arrivals, median %d ms, %d frames; frame cost here median %.1f ms, worst %.1f ms" % (len(ins), dur[len(dur) // 2], n[len(n) // 2], cost[len(cost) // 2], cost[-1]))
+    elif PART.startswith("boot"):
         seen = []; late = []
         for i in range(int(PART.split(":")[1])):
-            ms = random.choice([0, 0, 300, 900, 2500, 5000]); g = Goggle("b%d" % i, CANOPY + "canopy_hybrid=0\ncanopy_boot=1\n", direct=i % 3 != 2, env={"AIRY_CANOPY_TEST_SIGNAL_MS": str(ms)})
+            ms = random.choice([0, 0, 300, 900, 2500, 5000]); g = Goggle("b%d" % i, CANOPY + "canopy_boot=1\n", direct=i % 3 != 2, env={"AIRY_CANOPY_TEST_SIGNAL_MS": str(ms)})
             if i % 3 == 2: g.ready(); time.sleep(1); g.key("d", .9)       # power-on into the menu, then into the picture
             t0 = time.time(); first = last = None
             while time.time() - t0 < 60:
@@ -98,40 +192,40 @@ try:
         while time.time() - t0 < 25: any_ |= veil(g.pic())
         check(not any_, "Canopy Boot OFF: never shown"); g.off()
     elif PART == "channel":
-        g = Goggle("veil", CANOPY + "canopy_hybrid=0\ncanopy_boot=1\n", direct=True, env={"AIRY_CANOPY_TEST_NO_SIGNAL": "1"}); g.ready()
+        g = Goggle("veil", CANOPY + "canopy_boot=1\n", direct=True, env={"AIRY_CANOPY_TEST_NO_SIGNAL": "1"}); g.ready()
         check(g.until(lambda: veil(g.pic()), 30), "no signal: the boot screen is up"); time.sleep(3)
         g.key("s"); p = g.pic("dial"); check(not veil(p) and tag(p) > 300, "first dial step: boot screen gone, channel tag on screen", "ink %d" % tag(p))
         g.key("s"); g.key("d", after=1.2); p = g.pic("confirmed")
         check(g.ini_get("scan", "channel") == "3", "Enter stores the channel", "R%s" % g.ini_get("scan", "channel")); check(tag(p) > 200, "and it is confirmed on screen", "ink %d" % tag(p))
         g.key("d", .9, 3); check(not veil(g.pic("menu")) and "btn_press" in g.text(), "long Enter still opens the menu"); g.off()
-        for hyb in (0, 1):
-            m = "Hybrid" if hyb else "Full"; g = Goggle("c%d" % hyb, CANOPY + "canopy_hybrid=%d\ncanopy_boot=0\n" % hyb, direct=True); g.ready(); time.sleep(4)
-            q = tag(g.pic("rest")); g.key("w"); p = g.pic("dial"); check(tag(p) > q + 300, "Canopy %s: the dial shows the channel" % m, "ink %d -> %d" % (q, tag(p)))
-            g.key("w"); g.key("d", after=1.2); p = g.pic("confirmed"); check(g.ini_get("scan", "channel") not in ("1", None) and tag(p) > q + 200, "Canopy %s: Enter tunes and confirms" % m, "ch %s ink %d" % (g.ini_get("scan", "channel"), tag(p)))
-            check(g.until(lambda: tag(g.pic()) <= q + 60, 15), "Canopy %s: the tag leaves again" % m); g.off()
+        for nor in (0, 1):
+            m = "Normal" if nor else "Full"; g = Goggle("c%d" % nor, (NORMAL if nor else CANOPY) + "canopy_boot=0\n", direct=True); g.ready(); time.sleep(4)
+            q = tag(g.pic("rest")); g.key("w"); p = g.pic("dial"); check(tag(p) > q + 300, "%s: the dial shows the channel" % m, "ink %d -> %d" % (q, tag(p)))
+            g.key("w"); g.key("d", after=1.2); p = g.pic("confirmed"); check(g.ini_get("scan", "channel") not in ("1", None) and tag(p) > q + 200, "%s: Enter tunes and confirms" % m, "ch %s ink %d" % (g.ini_get("scan", "channel"), tag(p)))
+            check(g.until(lambda: tag(g.pic()) <= q + 60, 15), "%s: the tag leaves again" % m); g.off()
     elif PART == "craft":
-        for hyb in (0, 1):
-            m = "Hybrid" if hyb else "Full"; g = Goggle("k%d" % hyb, CANOPY + "canopy_hybrid=%d\ncanopy_boot=0\n" % hyb, direct=True); has = lambda t: any(t in r for r in g.grid())
+        for nor in (0, 1):
+            m = "Normal" if nor else "Full"; g = Goggle("k%d" % nor, (NORMAL if nor else CANOPY) + "canopy_boot=0\n", direct=True); has = lambda t: any(t in r for r in g.grid())
             base = "source=0\ngrounded\n"; g.ctl(base + "craft=CRAFT_NAME"); g.ready()
-            if hyb: check(g.until(lambda: has("CRAFT_NAME") and has("1250")), "Hybrid: Betaflight's OSD is complete, name included"); g.off(); continue
+            if nor: check(g.until(lambda: has("CRAFT_NAME") and has("1250")), "Normal: Betaflight's OSD is complete, name included"); g.off(); continue
             check(g.until(lambda: not has("1250")) and g.until(lambda: not has("CRAFT_NAME")), "Full: the unset name CRAFT_NAME is not shown"); g.pic("unset")
             g.ctl(base + "craft=MY QUAD"); time.sleep(6); check(has("MY QUAD"), "Full: an unproven text stays (it could be a warning)"); g.off()
-            g = Goggle("name", CANOPY + "canopy_hybrid=0\ncanopy_boot=0\n", direct=True); g.ctl(base + "craft=MY QUAD"); g.ready(); time.sleep(16)
+            g = Goggle("name", CANOPY + "canopy_boot=0\n", direct=True); g.ctl(base + "craft=MY QUAD"); g.ready(); time.sleep(16)
             g.ctl("source=0\ncraft=MY QUAD"); check(g.until(lambda: not has("MY QUAD") and not has("1250"), 25), "Full: after arming once the name is gone"); g.pic("named")
             for w in ("FAIL SAFE", "THROTTLE", "SOMETHING NEW", "LOW BATTERY"):
                 g.ctl("source=0\ncraft=MY QUAD\nwarn=" + w); check(g.until(lambda: has(w) and not has("MY QUAD")), "Full: warning '%s' shown, name not" % w)
             g.ctl("source=0\ncraft=MY QUAD\nmenu"); check(g.until(lambda: has("-- MAIN --") and has("SAVE/EXIT")), "Full: Betaflight's menu is complete"); g.off()
-            g = Goggle("name", keep=True); g.ctl(base + "craft=MY QUAD"); g.ready(); g.key("d", .9, 3); check(g.until(lambda: not has("1250") and not has("MY QUAD"), 15), "Full: known from the first frame after a restart"); g.off()
+            g = Goggle("name", keep=True); g.ctl(base + "craft=MY QUAD"); g.ready(); check(g.until(lambda: not has("1250") and not has("MY QUAD"), 15), "Full: known from the first frame after a restart"); g.off()
     elif PART == "persist":
         g = Goggle("p", CANOPY + "canopy_boot=1\n"); g.ready(); keep = {}
-        for want in ("Canopy HUD", "Canopy Boot", "Canopy Mode", "Canopy Ratio"):
+        for want in ("OSD View", "Canopy Boot", "Canopy Ratio"):
             g.menu_row(0 if keep else 3, want); g.key("d", after=.5); keep[want] = re.findall(r"sel='(.*?)' text='%s'" % want, g.text())[-1]; g.key("d", .9, 1)
         g.app.kill(); g.app.wait()          # the battery is pulled
         g = Goggle("p", keep=True); g.ready(); now = {}
         for want in keep: now[want] = g.menu_row(0 if now else 3, want); g.key("d", .9, 1)
         check(now == keep and keep["Canopy Boot"] == "OFF", "settings hold after the battery is pulled", str(now)); g.off()
     elif PART == "diag":
-        for name, airy in (("fresh", ""), ("old-off", "profile=0\ndiag=0\ndiag_v3=0\n"), ("old-v2", "profile=3\ndiag=1\ndiag_level=0\ndiag_pos=1\n"), ("v3-saved", "profile=0\ndiag=1\ndiag_v3=1\n"), ("canopy", CANOPY + "canopy_hybrid=0\ncanopy_boot=0\n")):
+        for name, airy in (("fresh", ""), ("old-off", "profile=0\ndiag=0\ndiag_v3=0\n"), ("old-v2", "profile=3\ndiag=1\ndiag_level=0\ndiag_pos=1\n"), ("v3-saved", "profile=0\ndiag=1\ndiag_v3=1\n"), ("canopy", CANOPY + "canopy_boot=0\n")):
             g = Goggle(name, airy); g.ready(); sel = g.menu_row(3, "Live Diagnostics")
             if sel != "On": g.key("d", after=.6)
             sel = re.findall(r"sel='(.*?)' text='Live Diagnostics'", g.text())[-1]; g.key("d", .9, 1.5); g.key("d", .9, 4)

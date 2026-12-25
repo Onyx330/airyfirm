@@ -26,6 +26,8 @@ void airy_diag_overlay_hide(void);
 void airy_diag_overlay_invalidate(void);
 /* Whether the Canopy is on the centred 4:3 area now (its own setting). */
 bool airy_canopy_ratio43(void);
+/* The Full Canopy stands in for the goggle's own OSD now. */
+bool airy_canopy_on(void);
 
 /* Number of telemetry snapshots taken (for tests / overhead logging). */
 uint32_t airy_diag_overlay_sample_count(void);

@@ -118,8 +118,10 @@ def main():
 
     osd = (ROOT / "src/ui/page_osd.c").read_text()
     in_order(osd, ["ROW_OSD_ORBIT = 0", "ROW_OSD_MODE", "ROW_OSD_STARTUP_VISIBILITY",
-                   "ROW_ADJUST_OSD_ELEMENTS", "ROW_AIRY_PROFILE", "ROW_AIRY_EDIT_CUSTOM",
+                   "ROW_ADJUST_OSD_ELEMENTS", "ROW_AIRY_VIEW", "ROW_AIRY_PROFILE", "ROW_AIRY_EDIT_CUSTOM",
                    "ROW_AIRY_DIAG,", "ROW_AIRY_DIAG_DETAIL", "ROW_AIRY_DIAG_POS", "ROW_BACK"])
+    assert '"OSD View", "Normal", "Full Canopy", "", ""' in osd, "two OSD views, no third"
+    assert "hybrid" not in osd.lower()
     for label in ['"AIRY Profiles"', '"Edit Custom Profile"', '"Live Diagnostics"',
                   '"Diag Detail"', '"Diag Position"']:
         assert label in osd, label
@@ -128,7 +130,8 @@ def main():
                    "IMS_AUTO_OFF,", "IMS_THEME,", "IMS_THEME_RESTORE,", "IMS_BACK,", "IMS_RESET,"])
     assert '"AIRY Theme"' in ims and '"Restore Default Theme"' in ims
     rec = (ROOT / "src/ui/page_record.c").read_text()
-    assert '"With OSD", "No OSD", "Dual DVR"' in rec
+    # Nothing is offered that the hardware does not do.
+    assert "Dual DVR" not in rec and "Unavailable" not in rec and "airyfirm_mode" not in rec
     print("submenu rows: original order kept, AIRYFIRM rows inside OSD / Image Setting / Record")
 
     # All new AIRYFIRM UI strings are English ASCII.

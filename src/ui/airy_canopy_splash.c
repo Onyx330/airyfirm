@@ -165,13 +165,14 @@ static void drop(void) {
     lv_obj_del(veil); free_title(); lv_img_cache_set_size(0);
     veil=NULL; transitioning=false;
 }
+bool airy_canopy_splash_covers(void) { return veil && !transitioning; }
 bool airy_canopy_splash_dismiss(void) {
     if(!veil) return false;
     drop(); finished=true;
     return true;
 }
 void airy_canopy_splash_update(void) {
-    if(finished || g_setting.airy.profile!=AIRY_PROFILE_CANOPY || !g_setting.airy.canopy_boot) return;
+    if(finished || !g_setting.airy.canopy || !g_setting.airy.canopy_boot) return;
     if(!veil) {
         if(g_app_state==APP_STATE_VIDEO) create_splash();
         return;

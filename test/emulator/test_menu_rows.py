@@ -24,7 +24,7 @@ OSD, BOTTOM, CLEAR = 3, 719, 20    # the panel has 720 lines; LVGL draws 728 (DI
 env = dict(os.environ, DISPLAY=DISP, HDZ_APP_ROOT=ROOT + "/mkapp/app", HDZ_EXTSD_ROOT=OUT + "/sd", HDZ_MEDIA_DIR=OUT + "/sd/DCIM/100HDZRO",
            ASAN_OPTIONS="halt_on_error=0:detect_leaks=0:log_path=%s/asan" % OUT, UBSAN_OPTIONS="log_path=%s/ubsan:print_stacktrace=1" % OUT)
 with open(INI, "w") as f:
-    f.write("[autoscan]\nstatus=2\n[osd]\nembedded_mode=%d\n[airy]\nprofile=4\ncanopy_hud=1\ncanopy_boot=1\n" % (a.osd_mode == "16x9"))
+    f.write("[autoscan]\nstatus=2\n[osd]\nembedded_mode=%d\n[airy]\nprofile=3\nosd_view=1\ncanopy_boot=1\n" % (a.osd_mode == "16x9"))
 fails = []
 def check(ok, what):
     if not ok: fails.append(what); print("FAIL", what, flush=True)
@@ -76,17 +76,17 @@ try:
         print("%-14s %2d of %2d rows selected, all checked" % (name, len(got), n), flush=True)
         if page == OSD:
             check(len(got) == n, "OSD: %d of %d rows reached" % (len(got), n)); check("Back" in got[n - 1]["text"], "OSD: the last row is not Back")
-            for text, k in (("Canopy HUD", "canopy_hud"), ("Canopy Boot", "canopy_boot")):
-                r = step("s")
+            for text, k in (("OSD View", "osd_view"), ("Canopy Boot", "canopy_boot")):
+                on, off = ("Full Canopy", "Normal") if k == "osd_view" else ("ON", "OFF"); r = step("s")
                 while r["text"] != text: r = step("s")
                 for press in range(3):
-                    want = {1: "ON", 0: "OFF"}[ini(k)]
-                    check(r["sel"] == want, "%s shows '%s', setting.ini says %s" % (text, r["sel"], want)); shot("%s-%s" % (k, r["sel"]))
+                    want = {1: on, 0: off}[ini(k)]
+                    check(r["sel"] == want, "%s shows '%s', setting.ini says %s" % (text, r["sel"], want)); shot("%s-%s" % (k, r["sel"].replace(" ", "")))
                     if press < 2: r = step("d")
                 r = step("d"); left = r["sel"]          # leave it the other way round
                 key("d", .9); time.sleep(1); r = step("d")
                 while r["text"] != text: r = step("s")
-                check(r["sel"] == left == {1: "ON", 0: "OFF"}[ini(k)], "%s: after reopening '%s', left at '%s'" % (text, r["sel"], left))
+                check(r["sel"] == left == {1: on, 0: off}[ini(k)], "%s: after reopening '%s', left at '%s'" % (text, r["sel"], left))
                 print("%-14s arrow and setting.ini agree, also after reopening" % text, flush=True)
         mark = len(log()); key("d", .9); time.sleep(1)
     check(app.poll() is None, "the emulator crashed, exit=%s" % app.poll())

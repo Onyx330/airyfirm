@@ -139,7 +139,7 @@ void airy_v3_page(int tab,int page,const airy_diag_snapshot_t *s,const airy_metr
             add(out,n,"System uptime %.1fs | App %.1fs\nSample age %s",p->uptime,p->process_uptime,age(p->at,now,a,sizeof(a)));
         } else add(out,n,"System measurements unavailable\nEmulator does not impersonate BoxPro sensors");
     } else if(tab==5) {
-        add(out,n,"DVR %s | Format %s\nSD %s | Free %ld MB\nRecord OSD %s (configured)\nDVR BR preset %d (configured)\nEncode FPS: %s\nEncode Mbps: %s (file, not RX)\nMux / write error counters: N/A\nSD WRITE MB/s: N/A",s->rec_active?"ON":"OFF",s->rec_ts?"TS":"MP4",s->sd_ready?"READY":"NOT READY",s->sd_free_mb,s->record_osd?"YES":"NO",s->bitrate_scale,
+        add(out,n,"DVR %s | Format %s\nSD %s | Free %ld MB\nRecord OSD %s (configured)\nDVR BR preset %d (configured)\nEncode FPS: %s\nDVR Encode Mbps: %s (file)\nMux / write error counters: N/A\nSD WRITE MB/s: N/A",s->rec_active?"ON":"OFF",s->rec_ts?"TS":"MP4",s->sd_ready?"READY":"NOT READY",s->sd_free_mb,s->record_osd?"YES":"NO",s->bitrate_scale,
             rate(m,now,m->system.encode_fps,"",a,sizeof(a)),rate(m,now,m->system.encode_mbps,"",b,sizeof(b)));
     } else {
         if(!page) {

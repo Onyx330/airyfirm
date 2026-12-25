@@ -18,7 +18,7 @@ static void bench(const char *name, bool left, int n, void (*vary)(airy_canopy_p
     fc.cell_v = (airy_fc_value_t){true, 3.92f, 1}; fc.amps = (airy_fc_value_t){true, 12.4f, 1};
     fc.speed_kmh = (airy_fc_value_t){true, 58, 1}; fc.lq_pct = (airy_fc_value_t){true, 99, 1};
     fc.fly_s = (airy_fc_value_t){true, 323, 1}; fc.have_mode = true; strcpy(fc.mode, "ACRO");
-    fc.dist_m = (airy_fc_value_t){true, 120, 1}; fc.have_vtx_pwr = true; strcpy(fc.vtx_pwr, "25mW");
+    fc.dist_m = (airy_fc_value_t){true, 120, 1}; fc.have_vtx_pwr = true; strcpy(fc.vtx_pwr, "25");
     airy_canopy_panel_t l, r;
     int x, y, w, h;
     airy_canopy_wing_region(1280, 720, left, 1.0f, &x, &y, &w, &h);

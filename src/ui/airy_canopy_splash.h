@@ -8,3 +8,5 @@ void airy_canopy_splash_update(void);
 /* The user acts (dial or a button): the boot screen goes at once. True when it
  * was on screen. Call with lvgl_mutex held. */
 bool airy_canopy_splash_dismiss(void);
+/* It covers the picture (not once it is going). */
+bool airy_canopy_splash_covers(void);
