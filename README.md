@@ -3,116 +3,176 @@
 [![Host tests](https://github.com/Onyx330/airyfirm/actions/workflows/host_tests.yml/badge.svg?branch=main)](https://github.com/Onyx330/airyfirm/actions/workflows/host_tests.yml)
 [![Emulator](https://github.com/Onyx330/airyfirm/actions/workflows/build_emulator.yml/badge.svg?branch=main)](https://github.com/Onyx330/airyfirm/actions/workflows/build_emulator.yml)
 
-Experimental custom firmware and HUD for the **HDZero BoxPro** FPV goggle, built on top of
-[ripples' custom HDZero goggle firmware](https://github.com/LVTY-AI/hdzero-goggle) 1.2.2, which is
-itself based on the official [HDZero Goggle firmware](https://github.com/hd-zero/hdzero-goggle).
+Custom firmware for the HDZero BoxPro, with a perspective HUD, seven pages of diagnostics and a firm policy
+against making numbers up.
 
-> [!WARNING]
-> **Experimental. Not flight-validated.**
-> AIRYFIRM has been tested with host unit tests, a desktop emulator and ARM cross-builds. It has never
-> been verified on a physical BoxPro or in flight. A passing build or test is not evidence that it is
-> safe to flash or fly. This project does not release firmware images.
+**AIRYFIRM V4 Stable is built and hardware-tested for the HDZero BoxPro.** Yes, actual goggles. The emulator has
+had enough attention.
 
-![Canopy HUD on the 4:3 picture area](docs/images/canopy-4x3.png)
+It stands on [Ripples' HDZero firmware](https://github.com/LVTY-AI/hdzero-goggle) 1.2.2, which stands on the official
+[HDZero Goggle firmware](https://github.com/hd-zero/hdzero-goggle). The HUD is ported from
+[fpvOS](https://github.com/gehee/fpvOS). It's giants all the way down.
 
-*Desktop emulator with synthetic flight-controller data. Not a recording from a goggle.*
+![The two Canopy wings on a 4:3 picture](docs/images/canopy-4x3.png)
 
-## Engineering highlights
+*Canopy in the desktop emulator, with synthetic flight data. The grey is where your bad decisions go.*
 
-- **Reading flight data from what is already there.** The goggle receives Betaflight's OSD as character
-  cells, not telemetry. AIRYFIRM parses those cells back into values, rejects ambiguous readings, and
-  drops anything older than 1.5 seconds.
-- **Safety over appearance.** The HUD hides only the telemetry it replaces. Any text it does not
-  recognise stays on screen. This is tested against all warnings and arming-disabled reasons of
-  Betaflight 4.5.3, plus 200,000 random words.
-- **Performance measured on ARM code.** Counting ARM instructions under `qemu-arm` showed 35% of a HUD
-  refresh going to software division. Replacing it, with byte-identical output, cut an in-flight refresh
-  from 31.7M to 9.9M instructions. On-device timing is still unmeasured.
-- **No invented numbers.** Received bitrate has no accessible counter, so the HUD shows `Mbps N/A`
-  instead of a plausible constant.
-- **Testing without hardware.** Unit tests, sanitizer builds, stateful fuzzing that simulates torn frames
-  and flight-controller reboots, and scripted emulator scenarios.
+## Download
 
-## Features
+| | |
+|---|---|
+| **Release** | [AIRYFIRM V4 Stable](https://github.com/Onyx330/airyfirm/releases/tag/airyfirm-v4-stable) |
+| **Device** | HDZero BoxPro, and only the HDZero BoxPro |
+| **Firmware** | [`HDZERO_BOXPRO-77-211-1.2.2-ripples-42760cadf.bin`](https://github.com/Onyx330/airyfirm/releases/download/airyfirm-v4-stable/HDZERO_BOXPRO-77-211-1.2.2-ripples-42760cadf.bin) |
+| **SHA-256** | `fd12a74baf0b9247f04553f1d3ba97caea7edaf1bacacb03ac3e7c8337ccbb61` |
+| **Instructions** | [Install, verify and roll back](docs/INSTALL.md) |
 
-### Canopy HUD (V4)
+Check the hash before flashing. It takes ten seconds, which is less time than explaining to your friends why your
+goggles are now a hat.
 
-A perspective HUD with two "wings" in the lower corners, ported from the Canopy of
-[fpvOS / kestrel-gnd](https://github.com/gehee/kestrel-gnd) and drawn in software.
+## What you get
 
-- **Aircraft wing:** cell or pack voltage, current, cell and sag bars, flight mode, goggle temperature and
-  input voltage, recording state, warnings.
-- **Link wing:** flight time, consumed mAh, RC link quality, DLQ (receiver) or VLQ bar, tuned channel, VTX
-  power label and temperature level, video mode. Made for whoops without GPS: no speed, no distance.
-- **Flight data without an extra link:** values are read from the Betaflight OSD glyphs the goggle
-  already receives (formats of Betaflight 4.5.3). Ambiguous readings are rejected, not guessed.
-- **Full mode** blanks the Betaflight telemetry the HUD replaces. Text messages (warnings, arming
-  disabled reasons, unknown words) stay visible in Betaflight's own glyphs, as do the stick menu and
-  post-flight statistics.
-- **Two choices, nothing in between:** `OSD > OSD View` is `Normal` (the goggle's own OSD and all of
-  Betaflight's) or `Full Canopy`. The wings slide in and out; the video is not touched by it.
-- **4:3 layout by default**, with 16:9 as an option. This moves the HUD only; it does not change the
-  picture or the OSD mode.
+- **Canopy**, a HUD that sits in the lower corners and leaves the middle of the picture to the gap you are about
+  to miss.
+- **Diagnostics V3**, seven pages. Six felt like we were hiding something.
+- **OSD profiles:** Freestyle, Race, Clean and Custom.
+- **Six menu themes:** Purple, Blue, Black, White, Red and Gray. None of them makes you faster, not
+  even Red.
+- **Fixes to the base firmware**, with regression tests: out-of-bounds OSD writes, a recording deadlock, an LVGL
+  dropdown that kept reading memory it had already given back, and friends.
 
-Every number on the HUD is received or read from the flight controller. What has no reading is not
-drawn; the live bitrate and the latency cannot be measured on this hardware. There are no estimates.
+## Canopy
 
-### Diagnostics (V3)
+Two wings, drawn in perspective, in software, on a goggle that never asked for this.
 
-An opt-in panel in one of the picture's four corners, with seven pages: Overview, RF, Video, Link, System,
-Power, Debug. `OSD > Diagnostics Pages` turns the pages with the dial. The recorder is not part of it.
+| Left wing: the aircraft | Right wing: the link |
+|---|---|
+| Cell voltage and current | Flight time and consumed mAh |
+| Cell and sag bars | RC link quality |
+| Flight mode, and pack voltage on multi-cell packs | DLQ from the receiver, or VLQ |
+| Goggle temperature and input voltage | Channel, VTX power label and temperature level |
+| Recording state and warnings | Video mode |
 
-- VLQ, and DLQ for each of the two receivers
-- Raw RSSI codes for all four antennas (R0 and R1, two each); these are not dBm
-- Lowest DLQ and VLQ of the last 10 s, each receiver's "video OK" bit
-- Latency lock, OSD packet rate, goggle temperature, input voltage, CPU load and available RAM
-- Values that are missing or stale are shown as `N/A` or `STALE`
+There is no speed and no distance to home. Canopy is laid out for whoops without GPS, and your 65 mm does not need
+satellites to know it is behind the sofa.
 
-### Interface
+**Where the numbers come from.** The goggle does not receive telemetry. It receives Betaflight's OSD as a grid of
+characters, so AIRYFIRM reads the screen, much like you do, except it doesn't blink. Ambiguous readings are rejected
+and anything older than 1.5 seconds is dropped. If an element is off in the Betaflight OSD, Canopy cannot show it.
 
-- OSD profiles: Freestyle, Race, Clean, Custom
-- Six menu themes: Purple, Blue, Black, White, Red, Gray
-- Several memory-safety and layout fixes to the base firmware, with regression tests
+**What it hides.** Only the telemetry it replaces. Warnings, arming-disabled reasons, the stick menu, post-flight
+statistics and any text it does not recognise stay on screen in Betaflight's own font. This is tested against
+every warning and arming-disabled reason in Betaflight 4.5.3, plus 200,000 random words, several of which would make
+decent pilot names.
 
-## Screenshots
+`OSD > OSD View` has two settings, `Normal` and `Full Canopy`. `Canopy Ratio` places the wings for a 4:3 or 16:9
+picture; it does not alter the video.
 
-All images are from the emulator, with synthetic data.
+![The two Canopy wings on a 16:9 picture](docs/images/canopy-16x9.png)
 
-| Canopy, 16:9 | ESC warning: Betaflight's text stays | Betaflight stick menu stays |
-|---|---|---|
-| ![16:9](docs/images/canopy-16x9.png) | ![ESC warning](docs/images/esc-warning.png) | ![Menu](docs/images/betaflight-menu.png) |
+The boot screen (`OSD > Canopy Boot`) may tell you "I BELIEVE IN YOU" while you wait for video. It has not seen you
+fly.
 
-## Hardware support
+## Diagnostics V3
+
+An opt-in panel for people who see a perfectly good picture and ask "but *why* is it good?"
+
+| Page | What it answers |
+|---|---|
+| Overview | Is everything fine? |
+| RF | DLQ per receiver, raw RSSI codes for four antennas, each receiver's "video OK" bit |
+| Video | Reported camera mode, OSD output FPS, latency lock |
+| Link | Lowest DLQ and VLQ of the last 10 seconds, OSD packet rate, rejects and lock losses |
+| System | CPU load and available RAM |
+| Power | Temperatures, input voltage and the fan command |
+| Debug | For when the other six have raised more questions |
+
+Put it in any of the four corners with `Diag Position`, choose `Compact`, `Standard` or `Advanced`, and turn the pages
+with the dial under `OSD > Diagnostics Pages`. The panel moves or shortens itself to stay off the wings and
+Betaflight's text. It has better spatial awareness than most of us on lap one.
+
+A missing value says `N/A` and an old one says `STALE`. Raw RSSI codes are labelled raw because they are not dBm, and
+dressing them up as dBm would be fraud with extra steps.
+
+![The diagnostics panel in each of the four corners](docs/images/diagnostics-corners.png)
+
+*Emulator again. It has no sensors, hence all the `N/A`. We could have faked them, but see above.*
+
+## On real hardware
+
+Observed on a physical HDZero BoxPro running V4 RC1, the exact file now published as V4 Stable:
+
+| Check | Observation |
+|---|---|
+| OSD output rate in 540p90 | About 89 FPS |
+| CPU load | Did not go above 50% during the test |
+| Canopy boot screen | Worked |
+| Interface | Worked on the device |
+| FPS readout with a weak RF signal | Stayed steady |
+
+These are observations from one test, not a promise about every goggle, room and concrete wall. Also, the FPS readout
+counts frames leaving the goggle's display output, not frames arriving from the camera. Steady means the goggle kept
+up. It does not mean you can fly behind the car park.
+
+## Hardware Compatibility
 
 | Hardware | Status |
 |---|---|
-| HDZero BoxPro | Development target. Cross-builds; **untested on the device** |
-| HDZero Goggle, Goggle 2 | Inherited from upstream. Cross-builds, but AIRYFIRM features are not tested for them |
-| Other goggles | Not supported |
+| **HDZero BoxPro** | **Supported, hardware-tested** |
+| HDZero Goggle 1 | Not tested, compatibility unknown |
+| HDZero Goggle 2 | Not tested, compatibility unknown |
 
-Canopy flight data needs Betaflight. With other flight controllers (for example INAV) their own OSD is
-left untouched.
+There is no AIRYFIRM release for Goggle 1 or Goggle 2, and the BoxPro file is not a creative substitute. The source
+still has the build targets inherited from upstream, so if you own one and enjoy long evenings:
+[fork it](https://github.com/Onyx330/airyfirm/fork), port it, test it on the real thing and open a pull request.
+Logs and photos are welcome. "Works, I think" is a start, but only a start.
 
-## Versions
+Canopy's flight data needs Betaflight; 4.5.3 is the reference. Other flight controllers, such as INAV, keep their own
+OSD untouched.
 
-AIRYFIRM versions are development milestones, not releases.
+## Install and roll back
+
+The short version: verify the hash, put the `.bin` in the root of the SD card, open **Firmware** in the main menu,
+update, and leave the power alone until it is done.
+
+The proper version, including how to return to Ripples or official firmware, is in
+**[docs/INSTALL.md](docs/INSTALL.md)**. Read the way out before you go in. This also applies to abandoned buildings.
+
+## Demo
+
+<!-- Add real goggle footage here: a title, a link and one line on what it shows. -->
+
+Goggle footage has not been filmed yet. Real clips will go here when they exist. Until then, please imagine something
+smooth, followed by a chair leg.
+
+## Under the hood
+
+- **It had to be cheap.** Counting ARM instructions under `qemu-arm` showed that 35% of a HUD refresh was software
+  division. Replacing it, with byte-identical output, took an in-flight refresh from 31.7M to 9.9M instructions.
+  The other 21.8M have not been missed.
+- **It had to survive nonsense.** The OSD reader is fuzzed with torn frames and flight controllers that reboot
+  mid-sentence, under ASan and UBSan. Radio links have no manners.
+- **It had to be testable without a crash.** The real interface code runs on a desktop through SDL2, so many bugs
+  met their end without a propeller being involved.
+
+Start with the [architecture notes](docs/AIRYFIRM_ARCHITECTURE.md), the [emulator guide](docs/emulator.md) and the
+[changelog](docs/AIRYFIRM_CHANGELOG.md) (up to V0.6). The rest of [`docs/`](docs) holds the engineering notes, mostly in
+Turkish and written at the time, so older ones describe older versions.
 
 | Milestone | Content |
 |---|---|
 | V0.2 – V0.4 | Recording-mode groundwork (disabled), documentation, CI preparation |
 | V0.5 | First complete BoxPro cross-build |
 | V0.6, V0.6.1 | OSD profiles, themes, Live Diagnostics; bounds and undefined-behaviour fixes |
-| V3 | Tabbed diagnostics and widget editor |
-| V4 (current) | Canopy HUD, Betaflight OSD reader, stability and performance work, 4:3 default |
+| V3 | Tabbed diagnostics |
+| **V4 Stable** | Canopy, the Betaflight OSD reader, four-corner diagnostics, fixes from testing on a BoxPro |
 
-The base version in [`VERSION`](VERSION) is upstream's `1.2.2-ripples`.
-See the [changelog](docs/AIRYFIRM_CHANGELOG.md) (covers the versions up to V0.6) and `docs/` for
-engineering notes, most of which are in Turkish.
+[`VERSION`](VERSION) and the goggle's Firmware page show upstream's `1.2.2-ripples`, because that is the base.
 
-## Building
+### Build it yourself
 
-The firmware is built from source; no images are published. Verified on Ubuntu 22.04 for the BoxPro
-target. Building the firmware on Windows is not supported.
+Verified on Ubuntu 22.04 for the BoxPro target. Building the firmware on Windows is not supported, and Windows
+will not apologise.
 
 ```bash
 sudo apt install build-essential cmake python3 wget bzip2
@@ -123,59 +183,83 @@ cd build_boxpro
 make -j"$(nproc)"          # output in build_boxpro/out/
 ```
 
-**Flashing is not recommended.** There is no tested release. Anyone who experiments does so at their own
-risk and should have the official firmware and a recovery method ready first.
-
-### Tests and emulator
+### Tests
 
 ```bash
 make -C test/airyfirm_ui run                                    # HUD, OSD reader, profiles, diagnostics
 for t in test/safety/test_*.py; do python3 "$t" || break; done  # memory-safety and layout regressions
 ```
 
-The real interface code also runs on a desktop with SDL2: see [docs/emulator.md](docs/emulator.md).
-
-### Continuous integration
-
 | Workflow | Trigger | What it does |
 |---|---|---|
 | Host tests | Every push and pull request | Unit and safety tests; HUD tests and fuzzing with ASan and UBSan |
-| Build Emulator | Every push and pull request | Builds the desktop emulator for Linux, Windows and macOS, and checks that the Goggle and BoxPro menus are drawn |
-| Firmware build (BoxPro, Goggle, Goggle 2) | Manual only | Proves that the ARM firmware builds and records its SHA-256; does not upload the image |
-| AIRYFIRM BoxPro validation | Manual only | Compares the build with upstream 1.2.2 and stores logs and hashes |
+| Build Emulator | Every push and pull request | Builds the emulator for Linux, Windows and macOS, and checks that the Goggle and BoxPro menus are drawn |
+| Firmware build (BoxPro, Goggle, Goggle 2) | Manual | Checks that the ARM firmware compiles and records its SHA-256 |
+| AIRYFIRM BoxPro validation | Manual | Compares the build with upstream 1.2.2 and stores logs and hashes |
 
-No workflow creates a release or uploads a firmware image.
+CI does not publish firmware. A compiling Goggle 1 or Goggle 2 build proves only that a compiler was happy.
 
-## Known limitations
+## Real limitations
 
-- **No physical BoxPro or flight test** of any AIRYFIRM version. Performance on the device is unmeasured.
-- **No live received bitrate.** No accessible counter was found, so the HUD shows `Mbps N/A`
-  ([research notes](docs/AIRYFIRM_V4_PHASE5_RX_MBPS_TR.md)).
-- **`No OSD` and `Dual DVR` recording are not available.** They appear in the menu but cannot start.
-- The VTX repeats the last OSD after a flight controller goes silent. The HUD treats a screen unchanged
-  for 5 seconds as possibly dead and brings the Betaflight OSD back, which can also happen on the bench.
-- The effect of the Canopy on DVR recordings has only been reviewed in code.
-- Only Betaflight 4.5.3 OSD formats were used as the reference.
+- **No live received bitrate and no latency in milliseconds.** The hardware exposes no counter or camera timestamp we
+  can read, so both say `N/A` ([research notes](docs/AIRYFIRM_V4_PHASE5_RX_MBPS_TR.md)). A made-up 14 ms would have
+  looked great.
+- **`No OSD` and `Dual DVR` recording do not work.** The menu shows them, but they cannot start
+  ([why](docs/AIRYFIRM_LIMITATIONS.md)).
+- **A silent flight controller is hard to spot.** The VTX keeps repeating its last OSD, so Canopy treats a screen
+  unchanged for 5 seconds as possibly dead and brings Betaflight's OSD back. A drone sitting very still on a bench
+  can trigger this too.
+- **With a GPS**, Full Canopy hides Betaflight's speed and distance without replacing them. Use `Normal` if you want
+  them.
+- **`Repair SD Card` and `Scan Now` hold the menu** until they finish. This comes from the base firmware. Pressing
+  harder has been tried.
 
-## Status
+## Credits & Acknowledgements
 
-Active experimental project by [Onyx330](https://github.com/Onyx330), and **not flight-validated**. The
-next step is supervised bench validation on a real BoxPro. Much of the code was written with AI coding
-assistants; the commit history records this.
+AIRYFIRM is a few wings and a lot of other people's hard work. Thank you to everyone below for publishing code that a
+stranger could learn from, build on and occasionally stare at until 3 a.m.
 
-## Credits and licensing
+### Code used here
 
-- [HDZero Goggle firmware](https://github.com/hd-zero/hdzero-goggle) and
-  [ripples' fork](https://github.com/LVTY-AI/hdzero-goggle): the base of this project. The upstream
-  MIT notice is in [`LICENSE`](LICENSE), and the original README is kept as
-  [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md).
-- [kestrel-gnd / fpvOS](https://github.com/gehee/kestrel-gnd): the Canopy HUD. The ported files are
-  **GPL-3.0-only**.
-- [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch): HUD font, SIL OFL 1.1.
+| Project | What it does here | Licence |
+|---|---|---|
+| [Ripples' HDZero firmware](https://github.com/LVTY-AI/hdzero-goggle) | The direct base, version 1.2.2 | MIT |
+| [HDZero Goggle firmware](https://github.com/hd-zero/hdzero-goggle) | The original firmware beneath it | MIT |
+| [kestrel-gnd](https://github.com/gehee/kestrel-gnd), the fpvOS ground app | Source of the ported Canopy projection, rasteriser, text and layout | GPL-3.0 |
+| [LVGL](https://github.com/lvgl/lvgl) 8.3.5 | Menus and widgets, with a local dropdown fix | MIT |
+| [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | Canopy's typeface | OFL-1.1 |
+| [minIni](https://github.com/compuphase/minIni) | Settings file | Apache-2.0 |
+| [esp-serial-flasher](https://github.com/espressif/esp-serial-flasher) | Flashing the ESP32 module | Apache-2.0 |
+| [FFmpeg](https://github.com/FFmpeg/FFmpeg) | Media libraries, prebuilt, inherited from upstream | LGPL-3.0-or-later (this build) |
+| [LIVE555](http://www.live555.com/liveMedia/) | Streaming libraries, prebuilt, inherited from upstream | LGPL-3.0-or-later |
+| [pl_mpeg](https://github.com/phoboslab/pl_mpeg) | Video in the emulator only | MIT |
 
-A firmware image that contains the Canopy is a combined work and may only be distributed under GPL-3.0
-terms, with its source. File-level details are in
-[docs/licenses/CANOPY_THIRD_PARTY.md](docs/licenses/CANOPY_THIRD_PARTY.md). Bundled vendor SDK files,
-firmware blobs and fonts remain under their owners' terms.
+### Inspiration and reference
+
+| Project | What we owe it | Licence |
+|---|---|---|
+| [fpvOS](https://github.com/gehee/fpvOS) | The look and feel of Canopy and its boot screen, which credits it on the goggle | GPL-3.0 |
+| [HDZero BoxPro firmware](https://github.com/hd-zero/hdzero-boxpro) | The vendor's separate BoxPro source, read to understand the hardware | MIT |
+| [Betaflight](https://github.com/betaflight/betaflight) | OSD formats and warning texts, used as the reference for the reader and its tests | GPL-3.0 |
+
+Special thanks to **Ripples**, for a base that already fixed the hard things; to **gehee** and the fpvOS
+contributors, for a HUD worth porting line by line; and to **HDZero**, for shipping goggles with their source code.
+More of this, please.
+
+### Licences
+
+The base firmware is MIT: see [`LICENSE`](LICENSE). Files ported from kestrel-gnd are **GPL-3.0-only** and marked as
+such. A firmware image that contains Canopy is a combined work, distributed under GPL-3.0 terms with its source, which
+is the commit the release tag points to. File-by-file details are in
+[CANOPY_THIRD_PARTY.md](docs/licenses/CANOPY_THIRD_PARTY.md), next to the
+[GPL-3.0](docs/licenses/kestrel-gnd-GPL-3.0.txt) and [OFL-1.1](docs/licenses/ChakraPetch-OFL-1.1.txt) texts. Bundled vendor
+SDK files, firmware blobs and other fonts remain under their owners' terms. The original Ripples README is kept as
+[UPSTREAM_README.md](docs/UPSTREAM_README.md).
 
 AIRYFIRM is not affiliated with or endorsed by HDZero, Divimath, Betaflight or fpvOS.
+
+---
+
+Made by [Onyx330](https://github.com/Onyx330), with AI coding assistants writing much of the code and the commit history
+admitting it. Bug reports are welcome in [Issues](https://github.com/Onyx330/airyfirm/issues). Please include the version,
+your settings and what happened. "It crashed" is ambiguous in this hobby.
