@@ -60,8 +60,9 @@ satellites to know it is behind the sofa.
 characters, so AIRYFIRM reads the screen, much like you do, except it doesn't blink. Ambiguous readings are rejected
 and anything older than 1.5 seconds is dropped. If an element is off in the Betaflight OSD, Canopy cannot show it.
 
-**What it hides.** Only the telemetry it replaces. Warnings, arming-disabled reasons, the stick menu, post-flight
-statistics and any text it does not recognise stay on screen in Betaflight's own font. This is tested against
+**What it hides.** Betaflight's numbers and symbols, the flight mode and the VTX element. That includes a few readings
+Canopy has no place for, such as G-force. Warnings, arming-disabled reasons, the stick menu, post-flight statistics and
+any text it does not recognise stay on screen in Betaflight's own font. This is tested against
 every warning and arming-disabled reason in Betaflight 4.5.3, plus 200,000 random words, several of which would make
 decent pilot names.
 
@@ -105,15 +106,15 @@ recording behind the demo clips:
 
 | Check | Observation |
 |---|---|
-| OSD output rate in 540p90 | About 89 FPS |
+| OSD output rate in 540p90 | About 89–91 FPS |
 | CPU load | Briefly about 55.5% while the video view started; about 36–40% in the flight frames we inspected |
 | Canopy boot screen | Worked |
 | Interface | Worked on the device |
 | FPS readout with a weak RF signal | Stayed steady |
 
-These are observations from two sessions, not a promise about every goggle, room and concrete wall. Also, the FPS readout
-counts frames leaving the goggle's display output, not frames arriving from the camera. Steady means the goggle kept
-up. It does not mean you can fly behind the car park.
+These are observations from two sessions, not a promise about every goggle, room and concrete wall. Also, the
+FPS readout counts frames leaving the goggle's display output, not frames arriving from the camera. Steady means
+the goggle kept up. It does not mean you can fly behind the car park.
 
 ## Hardware Compatibility
 
@@ -172,7 +173,7 @@ Real output from an HDZero BoxPro. The emulator was not involved, and it is taki
   met their end without a propeller being involved.
 
 Start with the [architecture notes](docs/AIRYFIRM_ARCHITECTURE.md), the [emulator guide](docs/emulator.md) and the
-[changelog](docs/AIRYFIRM_CHANGELOG.md) (up to V0.6). The rest of [`docs/`](docs) holds the engineering notes, mostly in
+[changelog](docs/AIRYFIRM_CHANGELOG.md). The rest of [`docs/`](docs) holds the engineering notes, mostly in
 Turkish and written at the time, so older ones describe older versions.
 
 | Milestone | Content |
@@ -221,8 +222,8 @@ CI does not publish firmware. A compiling Goggle 1 or Goggle 2 build proves only
   can read, so both say `N/A` ([research notes](docs/AIRYFIRM_V4_PHASE5_RX_MBPS_TR.md)). A made-up 14 ms would have
   looked great.
 - **DLQ is not useful yet.** In our BoxPro recording both receivers' DLQ values stay at zero, while VLQ does change with
-  the link. The cause is not known. DLQ needs an investigation and a fix, planned for V5. Until then, read VLQ and
-  treat DLQ as decoration.
+  the link. The cause is not known, so DLQ counts as unverified. An investigation, and a fix if one is possible, is
+  planned for V5. Until then, read VLQ and treat DLQ as decoration.
 - **The craft name stays visible in Full Canopy.** Betaflight's craft name (`CHFI-3S` in the demo) is still drawn
   between the wings. That is how V4 Stable currently behaves. If it bothers you, turn the element off in the Betaflight
   OSD.
@@ -231,8 +232,8 @@ CI does not publish firmware. A compiling Goggle 1 or Goggle 2 build proves only
 - **A silent flight controller is hard to spot.** The VTX keeps repeating its last OSD, so Canopy treats a screen
   unchanged for 5 seconds as possibly dead and brings Betaflight's OSD back. A drone sitting very still on a bench
   can trigger this too.
-- **With a GPS**, Full Canopy hides Betaflight's speed and distance without replacing them. Use `Normal` if you want
-  them.
+- **Some Betaflight readings disappear in Full Canopy** without a replacement: speed, distance and G-force among them.
+  Use `Normal` if you want them.
 - **`Repair SD Card` and `Scan Now` hold the menu** until they finish. This comes from the base firmware. Pressing
   harder has been tried.
 
@@ -247,7 +248,7 @@ stranger could learn from, build on and occasionally stare at until 3 a.m.
 |---|---|---|
 | [Ripples' HDZero firmware](https://github.com/LVTY-AI/hdzero-goggle) | The direct base, version 1.2.2 | MIT |
 | [HDZero Goggle firmware](https://github.com/hd-zero/hdzero-goggle) | The original firmware beneath it | MIT |
-| [kestrel-gnd](https://github.com/gehee/kestrel-gnd), the fpvOS ground app | Source of the ported Canopy projection, rasteriser, text and layout | GPL-3.0 |
+| [kestrel-gnd](https://github.com/gehee/kestrel-gnd), the fpvOS ground app | Source of the ported Canopy projection, rasteriser, text, layout, wing motion and battery sag | GPL-3.0 |
 | [LVGL](https://github.com/lvgl/lvgl) 8.3.5 | Menus and widgets, with a local dropdown fix | MIT |
 | [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | Canopy's typeface | OFL-1.1 |
 | [minIni](https://github.com/compuphase/minIni) | Settings file | Apache-2.0 |

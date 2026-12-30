@@ -83,11 +83,10 @@ host (the goggle keeps its compiled-in `/mnt/app`, `/mnt/extsd` defaults):
 
 `run-native.sh` sets sensible defaults.
 
-## CI & releases
+## CI
 
 [`.github/workflows/build_emulator.yml`](../.github/workflows/build_emulator.yml)
 builds all three targets on every push / PR (with a headless Linux screenshot as a
 regression check) — Linux and Windows in the devcontainer images, macOS natively on
 a `macos-latest` runner (CI can't stage the Apple SDK the cross image needs).
-Pushing a **semver tag** (`v*`) additionally publishes a GitHub Release with the
-per-platform binaries attached.
+It uploads only the screenshots. No workflow publishes a release or emulator binaries.

@@ -1,5 +1,9 @@
 # AIRYFIRM test report
 
+> **Historical.** This report covers the first source revision, before any firmware was built. V4 Stable was built,
+> released and tested on an HDZero BoxPro: see the [README](../README.md#on-real-hardware).
+
+
 Revision: `airyfirm/dual-dvr` based on `3f0461f4f204e392667feff9561f7b26d7b665da`. No device tests, firmware flashes or real SD card operations occurred.
 
 | Check | Status | Evidence |

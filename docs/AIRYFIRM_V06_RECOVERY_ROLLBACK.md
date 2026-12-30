@@ -1,5 +1,8 @@
 # AIRYFIRM V0.6 — Kurtarma ve geri dönüş notları
 
+> **Tarihsel belge.** V0.6 için yazıldı. V4 Stable'ın kurulum ve geri dönüş adımları [INSTALL.md](INSTALL.md) içinde.
+
+
 > AIRYFIRM resmî olmayan, deneysel bir firmware'dir. V0.6 **cihazda
 > denenmedi**: BoxPro'ya flaş yapılmadı ve uçuş testi yapılmadı. Gerçek FPV
 > uçuşu için hazır **değildir**. Bu belge bir flaş prosedürü değildir.

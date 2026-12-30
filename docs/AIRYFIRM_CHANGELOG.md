@@ -1,5 +1,20 @@
 # AIRYFIRM changelog vs Ripples 1.2.2
 
+## V4 Stable (HDZero BoxPro)
+
+Tag `airyfirm-v4-stable`, commit `42760ca`. The first published firmware, tested on a physical BoxPro.
+
+- Canopy HUD: two perspective wings ported from kestrel-gnd / fpvOS, fed by readings from the Betaflight OSD.
+- `OSD View`: `Normal` or `Full Canopy`; wings slide in and out. `Canopy Ratio`: 4:3 or 16:9. Canopy boot screen.
+- Diagnostics V3: seven pages in any of four corners. Recorder readings and the layout editor were removed.
+- Speed and home distance were removed from Canopy; flight time and used mAh took their place.
+- Fixed in the base firmware: OSD packets writing past the OSD grid, a deadlock when recording starts during a camera
+  mode change, a 2 s overlay freeze on the record button, and an LVGL dropdown that kept using freed options (Clock page).
+- Known: recorded DLQ values stay at zero, and the Betaflight craft name stays visible in Full Canopy. See the
+  [README](../README.md#real-limitations) for all limitations.
+
+## First source revision
+
 - Added a three-choice AIRYFIRM Recording Mode row. `No OSD` and `Dual DVR` are explicitly unavailable in this source revision; selection returns to `With OSD`.
 - Added an inert, default `With OSD` settings field and start guard so manually inserted unsupported settings cannot start recording. Legacy `record.osd` retains its existing behavior.
 - Added bounded `_no_osd.ts` stem conversion and reverse pairing helpers plus a C test source. These helpers produce names only; no second stream is claimed.

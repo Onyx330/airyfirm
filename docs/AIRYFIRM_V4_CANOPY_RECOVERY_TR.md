@@ -24,7 +24,7 @@ Kullanıcı tarafından verilen `F:/AIRYFIRM/forestredwhiteblack.mp4` (1280×720
 
 | Referans alt HUD | AIRYFIRM alt HUD |
 | --- | --- |
-| ![fpvOS referans](../../output/v4-canopy/fpvos-reference-user.png) | ![AIRYFIRM emülatör](../../output/v4-canopy/canopy-user-video-final3.png) |
+| `fpvos-reference-user.png` (depoda yok) | `canopy-user-video-final3.png` (depoda yok) |
 
 Yalnız alt kanatları kıyaslayınca iki yana yaslanan üst/alt eğimler ve segmentli izler var; referansın perspektif dönüşümü, renkli veri izleri, gerçek FC değer hiyerarşisi ve içerik yoğunluğu henüz karşılanmıyor. Görsel kabul **FAIL**.
 
