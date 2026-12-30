@@ -49,7 +49,7 @@ Two wings, drawn in perspective, in software, on a goggle that never asked for t
 |---|---|
 | Cell voltage and current | Flight time and consumed mAh |
 | Cell and sag bars | RC link quality |
-| Flight mode, and pack voltage on multi-cell packs | DLQ from the receiver, or VLQ |
+| Flight mode, and pack voltage on multi-cell packs | A DLQ or VLQ bar ([DLQ needs a fix](#real-limitations)) |
 | Goggle temperature and input voltage | Channel, VTX power label and temperature level |
 | Recording state and warnings | Video mode |
 
@@ -80,9 +80,9 @@ An opt-in panel for people who see a perfectly good picture and ask "but *why* i
 | Page | What it answers |
 |---|---|
 | Overview | Is everything fine? |
-| RF | DLQ per receiver, raw RSSI codes for four antennas, each receiver's "video OK" bit |
+| RF | Raw RSSI codes for four antennas, each receiver's "video OK" bit, and a DLQ field per receiver ([needs a fix](#real-limitations)) |
 | Video | Reported camera mode, OSD output FPS, latency lock |
-| Link | Lowest DLQ and VLQ of the last 10 seconds, OSD packet rate, rejects and lock losses |
+| Link | VLQ and its lowest value in the last 10 seconds, OSD packet rate, rejects and lock losses |
 | System | CPU load and available RAM |
 | Power | Temperatures, input voltage and the fan command |
 | Debug | For when the other six have raised more questions |
@@ -100,17 +100,18 @@ dressing them up as dBm would be fraud with extra steps.
 
 ## On real hardware
 
-Observed on a physical HDZero BoxPro running V4 RC1, the exact file now published as V4 Stable:
+Observed on a physical HDZero BoxPro, in the V4 RC1 test (the exact file now published as V4 Stable) and in the
+recording behind the demo clips:
 
 | Check | Observation |
 |---|---|
 | OSD output rate in 540p90 | About 89 FPS |
-| CPU load | Did not go above 50% during the test |
+| CPU load | Briefly about 55.5% while the video view started; about 36–40% in the flight frames we inspected |
 | Canopy boot screen | Worked |
 | Interface | Worked on the device |
 | FPS readout with a weak RF signal | Stayed steady |
 
-These are observations from one test, not a promise about every goggle, room and concrete wall. Also, the FPS readout
+These are observations from two sessions, not a promise about every goggle, room and concrete wall. Also, the FPS readout
 counts frames leaving the goggle's display output, not frames arriving from the camera. Steady means the goggle kept
 up. It does not mean you can fly behind the car park.
 
@@ -140,10 +141,25 @@ The proper version, including how to return to Ripples or official firmware, is 
 
 ## Demo
 
-<!-- Add real goggle footage here: a title, a link and one line on what it shows. -->
+Real output from an HDZero BoxPro. The emulator was not involved, and it is taking the news well.
 
-Goggle footage has not been filmed yet. Real clips will go here when they exist. Until then, please imagine something
-smooth, followed by a chair leg.
+![Canopy HUD during a night flight](docs/demo/03-canopy-flight.gif)
+
+*Canopy in flight. The numbers stay in the corners. The pilot's decisions remain in full view.*
+
+![Turning through the seven diagnostics pages](docs/demo/06-diagnostics-pages.gif)
+
+*Diagnostics V3: all seven pages, one dial.*
+
+![Canopy boot screen: YOU ARE THE BIRD](docs/demo/01-boot-screen.gif)
+
+*The boot screen, handling morale.*
+
+![Canopy wings appearing on a black screen](docs/demo/02-canopy-wings-in.gif)
+
+*The wings arriving before the video does. Punctual, if nothing else.*
+
+<!-- Showcase video: add the link here once it is published. -->
 
 ## Under the hood
 
@@ -204,6 +220,12 @@ CI does not publish firmware. A compiling Goggle 1 or Goggle 2 build proves only
 - **No live received bitrate and no latency in milliseconds.** The hardware exposes no counter or camera timestamp we
   can read, so both say `N/A` ([research notes](docs/AIRYFIRM_V4_PHASE5_RX_MBPS_TR.md)). A made-up 14 ms would have
   looked great.
+- **DLQ is not useful yet.** In our BoxPro recording both receivers' DLQ values stay at zero, while VLQ does change with
+  the link. The cause is not known. DLQ needs an investigation and a fix, planned for V5. Until then, read VLQ and
+  treat DLQ as decoration.
+- **The craft name stays visible in Full Canopy.** Betaflight's craft name (`CHFI-3S` in the demo) is still drawn
+  between the wings. That is how V4 Stable currently behaves. If it bothers you, turn the element off in the Betaflight
+  OSD.
 - **`No OSD` and `Dual DVR` recording do not work.** The menu shows them, but they cannot start
   ([why](docs/AIRYFIRM_LIMITATIONS.md)).
 - **A silent flight controller is hard to spot.** The VTX keeps repeating its last OSD, so Canopy treats a screen
